@@ -18,6 +18,7 @@ DROP TABLE IF EXISTS `trip_item`;
 DROP TABLE IF EXISTS `trip`;
 DROP TABLE IF EXISTS `item`;
 DROP TABLE IF EXISTS `category`;
+DROP TABLE IF EXISTS `user_item`;
 DROP TABLE IF EXISTS `user`;
 SET FOREIGN_KEY_CHECKS = 1;
 
@@ -96,7 +97,7 @@ CREATE TABLE `trip` (
 -- ---------------------------------------------------------------------
 -- 5. 旅行清单项表
 --    weight 表示单件重量(kg)，清单总重 = SUM(weight * quantity)
---    source: RULE 规则生成 / MANUAL 手动添加 / TEMPLATE 模板复制
+--    source: RULE 规则生成 / MANUAL 手动添加 / TEMPLATE 模板复制 / USER_DEFAULT 我的必带物品
 -- ---------------------------------------------------------------------
 CREATE TABLE `trip_item` (
   `id`         BIGINT        NOT NULL AUTO_INCREMENT,
@@ -149,6 +150,32 @@ CREATE TABLE `template_item` (
   CONSTRAINT `fk_template_item_template` FOREIGN KEY (`template_id`) REFERENCES `template` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_template_item_item` FOREIGN KEY (`item_id`) REFERENCES `item` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='模板明细';
+
+-- ---------------------------------------------------------------------
+-- 8. 我的必带物品表
+--    仅属于单个用户；默认重量按单件计，默认总重 = default_weight * default_quantity
+--    enabled=1 启用 / 0 停用；always_include=1 表示生成新旅行清单时默认带入
+--    生成预览时只读取 enabled=1 且 always_include=1 的记录；停用/删除不影响历史 trip_item 快照
+-- ---------------------------------------------------------------------
+CREATE TABLE `user_item` (
+  `id`               BIGINT        NOT NULL AUTO_INCREMENT,
+  `user_id`          BIGINT        NOT NULL,
+  `name`             VARCHAR(60)   NOT NULL,
+  `category`         VARCHAR(50)   NOT NULL COMMENT '分类名称',
+  `default_quantity` INT           NOT NULL DEFAULT 1 COMMENT '默认数量',
+  `default_weight`   DECIMAL(8,2)  NOT NULL DEFAULT 0.10 COMMENT '单件重量(kg)',
+  `always_include`   TINYINT(1)    NOT NULL DEFAULT 0 COMMENT '1 每次生成清单默认带入 / 0 不自动带入',
+  `enabled`          TINYINT(1)    NOT NULL DEFAULT 1 COMMENT '1 启用 / 0 停用',
+  `note`             VARCHAR(255)  NOT NULL DEFAULT '',
+  `sort_order`       INT           NOT NULL DEFAULT 0,
+  `created_at`       DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`       DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_user_item_user_name_category` (`user_id`, `name`, `category`),
+  KEY `idx_user_item_user` (`user_id`),
+  KEY `idx_user_item_user_enabled` (`user_id`, `enabled`),
+  CONSTRAINT `fk_user_item_user` FOREIGN KEY (`user_id`) REFERENCES `user` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='我的必带物品';
 
 -- =====================================================================
 -- 演示数据
@@ -341,6 +368,18 @@ INSERT INTO `template_item` (`template_id`, `item_id`, `name`, `category`, `quan
 SELECT @tpl_city, ti.item_id, ti.name, ti.category, ti.quantity, ti.weight
 FROM `trip_item` ti WHERE ti.trip_id = @trip_chengdu;
 
+-- ---------------------------------------------------------------------
+-- 演示数据：demo 的“我的必带物品”
+--   身份证、充电宝：启用 + 默认带入（每次生成清单自动进入预览，并覆盖同名同分类的公共规则）
+--   蒸汽眼罩：启用但关闭默认带入（只保存，不自动带入）
+--   常用药（个人）：已停用（保留记录，不自动带入）
+-- ---------------------------------------------------------------------
+INSERT INTO `user_item` (`user_id`, `name`, `category`, `default_quantity`, `default_weight`, `always_include`, `enabled`, `note`, `sort_order`, `created_at`, `updated_at`) VALUES
+(@demo, '身份证',       '证件票据', 1, 0.01, 1, 1, '出发前先放进随身包',            1, DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY)),
+(@demo, '充电宝',       '电子设备', 1, 0.25, 1, 1, '20000mAh，随身携带不托运',      2, DATE_SUB(NOW(), INTERVAL 9 DAY),  DATE_SUB(NOW(), INTERVAL 9 DAY)),
+(@demo, '蒸汽眼罩',     '随身杂物', 2, 0.02, 0, 1, '长途车上用',                    3, DATE_SUB(NOW(), INTERVAL 8 DAY),  DATE_SUB(NOW(), INTERVAL 8 DAY)),
+(@demo, '常用药（个人）', '药品健康', 1, 0.15, 0, 0, '近期不带，先停用',             4, DATE_SUB(NOW(), INTERVAL 7 DAY),  DATE_SUB(NOW(), INTERVAL 7 DAY));
+
 -- 校验输出
 SELECT '用户' AS 表名, COUNT(*) AS 条数 FROM `user`
 UNION ALL SELECT '分类', COUNT(*) FROM `category`
@@ -348,4 +387,5 @@ UNION ALL SELECT '物品', COUNT(*) FROM `item`
 UNION ALL SELECT '旅行', COUNT(*) FROM `trip`
 UNION ALL SELECT '清单项', COUNT(*) FROM `trip_item`
 UNION ALL SELECT '模板', COUNT(*) FROM `template`
-UNION ALL SELECT '模板明细', COUNT(*) FROM `template_item`;
+UNION ALL SELECT '模板明细', COUNT(*) FROM `template_item`
+UNION ALL SELECT '必带物品', COUNT(*) FROM `user_item`;
