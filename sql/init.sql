@@ -14,6 +14,8 @@ SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 0;
 DROP TABLE IF EXISTS `template_item`;
 DROP TABLE IF EXISTS `template`;
+DROP TABLE IF EXISTS `item_dependency`;
+DROP TABLE IF EXISTS `omission_rule`;
 DROP TABLE IF EXISTS `trip_item`;
 DROP TABLE IF EXISTS `trip`;
 DROP TABLE IF EXISTS `item`;
@@ -84,6 +86,7 @@ CREATE TABLE `trip` (
   `end_date`      DATE         NULL COMMENT '返程日期；复制旅行时为 NULL，需用户重填',
   `transport`     VARCHAR(20)  NOT NULL COMMENT '飞机 / 高铁 / 自驾 / 其他',
   `activities`    VARCHAR(255) NOT NULL DEFAULT '' COMMENT '活动标签，逗号分隔',
+  `destination_type` VARCHAR(20) NOT NULL DEFAULT '' COMMENT '目的地类型（可选）：海滨/城市/山地/雪原，空为未标注',
   `budget_weight` DECIMAL(8,2) NOT NULL DEFAULT 8.00 COMMENT '行李重量预算(kg)',
   `status`        VARCHAR(20)  NOT NULL DEFAULT 'PLANNING' COMMENT 'PLANNING / PACKING / COMPLETED',
   `weather_text`  VARCHAR(100) NULL COMMENT '最近一次成功获取的天气摘要',
@@ -98,25 +101,31 @@ CREATE TABLE `trip` (
 -- 5. 旅行清单项表
 --    weight 表示单件重量(kg)，清单总重 = SUM(weight * quantity)
 --    source: RULE 规则生成 / MANUAL 手动添加 / TEMPLATE 模板复制 / USER_DEFAULT 我的必带物品
+--            DEPENDENCY 套装依赖带入 / OMISSION 高风险遗漏补充
+--    parent_item_id / parent_name：套装依赖带入时记录父物品，note 仍只存用户备注
 -- ---------------------------------------------------------------------
 CREATE TABLE `trip_item` (
-  `id`         BIGINT        NOT NULL AUTO_INCREMENT,
-  `trip_id`    BIGINT        NOT NULL,
-  `item_id`    BIGINT        NULL COMMENT '关联公共物品库；自定义物品为空',
-  `name`       VARCHAR(60)   NOT NULL,
-  `category`   VARCHAR(50)   NOT NULL COMMENT '分类名称快照',
-  `quantity`   INT           NOT NULL DEFAULT 1,
-  `weight`     DECIMAL(8,2)  NOT NULL DEFAULT 0.10 COMMENT '单件重量(kg)',
-  `packed`     TINYINT(1)    NOT NULL DEFAULT 0 COMMENT '1 已打包 / 0 未打包',
-  `source`     VARCHAR(20)   NOT NULL DEFAULT 'MANUAL' COMMENT 'RULE / MANUAL / TEMPLATE',
-  `used_flag`  TINYINT(1)    NOT NULL DEFAULT 1 COMMENT '复盘：1 已使用 / 0 未使用',
-  `note`       VARCHAR(255)  NOT NULL DEFAULT '',
-  `created_at` DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `id`             BIGINT        NOT NULL AUTO_INCREMENT,
+  `trip_id`        BIGINT        NOT NULL,
+  `item_id`        BIGINT        NULL COMMENT '关联公共物品库；自定义物品为空',
+  `name`           VARCHAR(60)   NOT NULL,
+  `category`       VARCHAR(50)   NOT NULL COMMENT '分类名称快照',
+  `quantity`       INT           NOT NULL DEFAULT 1,
+  `weight`         DECIMAL(8,2)  NOT NULL DEFAULT 0.10 COMMENT '单件重量(kg)',
+  `packed`         TINYINT(1)    NOT NULL DEFAULT 0 COMMENT '1 已打包 / 0 未打包',
+  `source`         VARCHAR(20)   NOT NULL DEFAULT 'MANUAL' COMMENT 'RULE / MANUAL / TEMPLATE / USER_DEFAULT / DEPENDENCY / OMISSION',
+  `parent_item_id` BIGINT        NULL COMMENT '套装依赖：父物品 item.id',
+  `parent_name`    VARCHAR(60)   NOT NULL DEFAULT '' COMMENT '套装依赖：父物品名称快照',
+  `used_flag`      TINYINT(1)    NOT NULL DEFAULT 1 COMMENT '复盘：1 已使用 / 0 未使用',
+  `note`           VARCHAR(255)  NOT NULL DEFAULT '',
+  `created_at`     DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_trip_item_trip` (`trip_id`),
   KEY `idx_trip_item_item` (`item_id`),
+  KEY `idx_trip_item_parent` (`parent_item_id`),
   CONSTRAINT `fk_trip_item_trip` FOREIGN KEY (`trip_id`) REFERENCES `trip` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_trip_item_item` FOREIGN KEY (`item_id`) REFERENCES `item` (`id`) ON DELETE SET NULL
+  CONSTRAINT `fk_trip_item_item` FOREIGN KEY (`item_id`) REFERENCES `item` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_trip_item_parent` FOREIGN KEY (`parent_item_id`) REFERENCES `item` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='旅行清单项';
 
 -- ---------------------------------------------------------------------
@@ -177,6 +186,49 @@ CREATE TABLE `user_item` (
   CONSTRAINT `fk_user_item_user` FOREIGN KEY (`user_id`) REFERENCES `user` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='我的必带物品';
 
+-- ---------------------------------------------------------------------
+-- 9. 物品套装依赖表
+--    父物品 item_id 被带入清单时，按条件递归展开 depend_item_id
+--    condition_tag 为空表示始终生效；否则匹配旅程活动标签或交通方式
+-- ---------------------------------------------------------------------
+CREATE TABLE `item_dependency` (
+  `id`            BIGINT       NOT NULL AUTO_INCREMENT,
+  `item_id`       BIGINT       NOT NULL COMMENT '父物品（主物品）',
+  `depend_item_id` BIGINT      NOT NULL COMMENT '被带入的配件物品',
+  `quantity`      INT          NOT NULL DEFAULT 1 COMMENT '配件默认数量',
+  `condition_tag` VARCHAR(50)  NOT NULL DEFAULT '' COMMENT '为空始终生效；否则匹配活动标签或交通方式',
+  `enabled`       TINYINT(1)   NOT NULL DEFAULT 1 COMMENT '1 启用 / 0 停用',
+  `created_at`    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_item_dependency` (`item_id`, `depend_item_id`, `condition_tag`),
+  KEY `idx_item_dependency_item` (`item_id`),
+  CONSTRAINT `fk_item_dependency_parent` FOREIGN KEY (`item_id`) REFERENCES `item` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_item_dependency_depend` FOREIGN KEY (`depend_item_id`) REFERENCES `item` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='物品套装依赖';
+
+-- ---------------------------------------------------------------------
+-- 10. 高风险遗漏规则表
+--     生成清单预览时按交通方式、天数、活动标签、目的地类型匹配；
+--     空字符串 / NULL 表示该条件不限制；规则只提示，不自动写入清单
+-- ---------------------------------------------------------------------
+CREATE TABLE `omission_rule` (
+  `id`                  BIGINT       NOT NULL AUTO_INCREMENT,
+  `name`                VARCHAR(60)  NOT NULL COMMENT '规则名称',
+  `transport`           VARCHAR(20)  NOT NULL DEFAULT '' COMMENT '限定交通方式；空为不限',
+  `min_days`            INT          NULL COMMENT '限定最少天数；NULL 为不限',
+  `max_days`            INT          NULL COMMENT '限定最多天数；NULL 为不限',
+  `activity_tag`        VARCHAR(50)  NOT NULL DEFAULT '' COMMENT '限定活动标签；空为不限',
+  `destination_type`    VARCHAR(20)  NOT NULL DEFAULT '' COMMENT '限定目的地类型；空为不限',
+  `required_item_name`  VARCHAR(60)  NOT NULL COMMENT '建议携带的物品名称',
+  `required_category`   VARCHAR(50)  NOT NULL COMMENT '建议携带的物品分类',
+  `severity`            VARCHAR(10)  NOT NULL DEFAULT 'MEDIUM' COMMENT 'HIGH / MEDIUM',
+  `message`             VARCHAR(255) NOT NULL COMMENT '风险说明',
+  `enabled`             TINYINT(1)   NOT NULL DEFAULT 1 COMMENT '1 启用 / 0 停用',
+  `created_at`          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_omission_rule_enabled` (`enabled`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='高风险遗漏规则';
+
 -- =====================================================================
 -- 演示数据
 -- =====================================================================
@@ -230,6 +282,10 @@ INSERT INTO `item` (`name`, `category_id`, `default_weight`, `essential`, `seaso
 ('相机',                5, 0.55, 0, '通用',             '城市观光,海边,登山', 1, 2),
 ('笔记本电脑',          5, 1.40, 0, '通用',             '商务', 1, 2),
 ('电脑充电器',          5, 0.35, 0, '通用',             '商务', 1, 2),
+-- 套装配件：活动标签“摄影”不在可选活动中，仅通过套装依赖带入，不参与常规规则推荐
+('相机电池',            5, 0.08, 0, '通用',             '摄影', 1, 2),
+('相机充电器',          5, 0.10, 0, '通用',             '摄影', 1, 2),
+('存储卡',              5, 0.01, 0, '通用',             '摄影', 1, 2),
 -- 药品健康
 ('常用药（个人）',      6, 0.15, 1, '通用',             '通用', 1, 2),
 ('创可贴',              6, 0.03, 0, '通用',             '通用', 1, 2),
@@ -380,6 +436,51 @@ INSERT INTO `user_item` (`user_id`, `name`, `category`, `default_quantity`, `def
 (@demo, '蒸汽眼罩',     '随身杂物', 2, 0.02, 0, 1, '长途车上用',                    3, DATE_SUB(NOW(), INTERVAL 8 DAY),  DATE_SUB(NOW(), INTERVAL 8 DAY)),
 (@demo, '常用药（个人）', '药品健康', 1, 0.15, 0, 0, '近期不带，先停用',             4, DATE_SUB(NOW(), INTERVAL 7 DAY),  DATE_SUB(NOW(), INTERVAL 7 DAY));
 
+-- ---------------------------------------------------------------------
+-- 预置：物品套装依赖
+--   相机 → 相机电池、相机充电器、存储卡（始终生效）
+--   相机 → 防水袋（仅当行程含“海边”活动时）
+--   相机充电器 → 数据线（始终生效，用于演示递归展开与去重：数据线通常已在预览中，只补备注）
+--   笔记本电脑 → 电脑充电器
+-- ---------------------------------------------------------------------
+INSERT INTO `item_dependency` (`item_id`, `depend_item_id`, `quantity`, `condition_tag`, `enabled`)
+SELECT a.id, b.id, x.qty, x.condition_tag, 1
+FROM (
+  SELECT '相机' AS parent_name, '相机电池' AS dep_name, 1 AS qty, '' AS condition_tag
+  UNION ALL SELECT '相机', '相机充电器', 1, ''
+  UNION ALL SELECT '相机', '存储卡', 1, ''
+  UNION ALL SELECT '相机', '防水袋', 1, '海边'
+  UNION ALL SELECT '相机充电器', '数据线', 1, ''
+  UNION ALL SELECT '笔记本电脑', '电脑充电器', 1, ''
+) x
+JOIN `item` a ON a.name = x.parent_name
+JOIN `item` b ON b.name = x.dep_name;
+
+-- ---------------------------------------------------------------------
+-- 预置：高风险遗漏规则（只提示不自动插入；覆盖交通、活动、天数、目的地类型四类条件）
+--   说明：预置公共物品库中“充电宝”“泳衣”等会被常规规则默认推荐，
+--   因此预览默认勾选时不会误报；当用户取消勾选/移除、或停用了对应个人必带时触发提示。
+-- ---------------------------------------------------------------------
+INSERT INTO `omission_rule` (`name`, `transport`, `min_days`, `max_days`, `activity_tag`, `destination_type`,
+                             `required_item_name`, `required_category`, `severity`, `message`, `enabled`)
+SELECT x.name, x.transport, x.min_days, x.max_days, x.activity_tag, x.destination_type,
+       x.required_item_name, x.required_category, x.severity, x.message, 1
+FROM (
+  SELECT '飞机出行充电宝' AS name, '飞机' AS transport, NULL AS min_days, NULL AS max_days, '' AS activity_tag, '' AS destination_type,
+         '充电宝' AS required_item_name, '电子设备' AS required_category, 'HIGH' AS severity,
+         '飞机出行建议携带充电宝，注意随身携带，额定能量不超过 100Wh（约 27000mAh）' AS message
+  UNION ALL SELECT '游泳活动泳衣', '', NULL, NULL, '游泳', '',
+         '泳衣', '海滩游泳', 'HIGH', '行程包含游泳活动，建议携带泳衣，方便下水后更换'
+  UNION ALL SELECT '登山活动登山鞋', '', NULL, NULL, '登山', '',
+         '登山鞋', '户外登山', 'MEDIUM', '安排了登山活动，建议携带防滑登山鞋，保护脚踝'
+  UNION ALL SELECT '探亲行程礼物', '', NULL, NULL, '探亲', '',
+         '给亲友的礼物', '随身杂物', 'MEDIUM', '探亲行程建议提前准备给亲友的礼物，避免临时购买'
+  UNION ALL SELECT '长途基础急救', '', 4, NULL, '', '',
+         '创可贴', '药品健康', 'MEDIUM', '行程 4 天及以上，建议携带创可贴等基础急救用品，小伤口可及时处理'
+  UNION ALL SELECT '海滨目的地防水袋', '', NULL, NULL, '', '海滨',
+         '防水袋', '海滩游泳', 'MEDIUM', '海滨目的地建议携带防水袋，保护手机与证件不进水'
+) x;
+
 -- 校验输出
 SELECT '用户' AS 表名, COUNT(*) AS 条数 FROM `user`
 UNION ALL SELECT '分类', COUNT(*) FROM `category`
@@ -388,4 +489,6 @@ UNION ALL SELECT '旅行', COUNT(*) FROM `trip`
 UNION ALL SELECT '清单项', COUNT(*) FROM `trip_item`
 UNION ALL SELECT '模板', COUNT(*) FROM `template`
 UNION ALL SELECT '模板明细', COUNT(*) FROM `template_item`
-UNION ALL SELECT '必带物品', COUNT(*) FROM `user_item`;
+UNION ALL SELECT '必带物品', COUNT(*) FROM `user_item`
+UNION ALL SELECT '套装依赖', COUNT(*) FROM `item_dependency`
+UNION ALL SELECT '遗漏规则', COUNT(*) FROM `omission_rule`;
