@@ -112,7 +112,7 @@
             </div>
             <p class="stat-sub" :class="{ 'text-danger': summary.overweight }">
               {{ summary.overweight
-                ? `已超出预算 ${fmtWeight(summary.overweightAmount)}，建议先减掉非必需品`
+                ? `已超出预算 ${fmtWeight(summary.overweightAmount)}${summary.heaviestCategory ? `，最重分类：${summary.heaviestCategory} ${fmtWeight(summary.heaviestCategoryWeight)}（占 ${summary.heaviestCategoryPercent}%）` : ''}，建议从最重分类开始减`
                 : `距离预算还有 ${fmtWeight(summary.remainingWeight)}，装好后请实际称重` }}
             </p>
           </div>
@@ -211,6 +211,19 @@
               <strong class="num">{{ sourceCounts.TEMPLATE }}</strong>
             </div>
             <p class="side-summary-note">重量按“单件 × 数量”估算，是否超重以实际称重为准。</p>
+          </div>
+
+          <div v-if="summary.categoryWeights && summary.categoryWeights.length" class="side-summary side-cats">
+            <p class="side-summary-title">分类重量</p>
+            <div v-for="cw in summary.categoryWeights" :key="cw.category" class="cat-row">
+              <span class="cat-label">
+                <CategoryIcon :name="cw.category" :size="13" />{{ cw.category }}
+                <em v-if="cw.heaviest" class="cat-heavy">最重</em>
+              </span>
+              <span class="cat-weight num">{{ fmtWeight(cw.weight) }}</span>
+              <span class="cat-pct num">{{ cw.percent }}%</span>
+            </div>
+            <p class="side-summary-note">按分类汇总 {{ summary.totalCount }} 项物品，超重时可优先精简最重分类。</p>
           </div>
         </aside>
 
@@ -1180,6 +1193,61 @@ onMounted(async () => {
   font-size: 11.5px;
   line-height: 1.65;
   color: var(--faint);
+}
+
+.side-cats {
+  margin-top: 10px;
+}
+
+.cat-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.cat-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cat-label svg {
+  color: var(--primary);
+  flex-shrink: 0;
+}
+
+.cat-heavy {
+  flex-shrink: 0;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.55;
+}
+
+.cat-weight {
+  flex-shrink: 0;
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+.cat-pct {
+  flex-shrink: 0;
+  width: 38px;
+  text-align: right;
+  color: var(--faint);
+  font-size: 11px;
 }
 
 /* ---------- List ---------- */

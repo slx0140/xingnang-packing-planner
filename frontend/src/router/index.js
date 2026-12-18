@@ -44,6 +44,12 @@ const routes = [
         meta: { title: '编辑旅行', topbar: '我的旅行 / 编辑旅行' },
       },
       {
+        path: 'trips/:id/preview',
+        name: 'trip-preview',
+        component: () => import('../views/TripPreviewView.vue'),
+        meta: { title: '清单预览', topbar: '我的旅行 / 清单预览' },
+      },
+      {
         path: 'trips/:id/review',
         name: 'trip-review',
         component: () => import('../views/ReviewView.vue'),

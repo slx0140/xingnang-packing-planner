@@ -525,7 +525,7 @@ async function submit(mode) {
         }
       } else {
         toast.success('旅行已创建，正在生成清单预览')
-        router.push({ path: `/trips/${created.id}`, query: { generate: '1' } })
+        router.push(`/trips/${created.id}/preview`)
       }
     } else {
       toast.success('旅行已保存')
