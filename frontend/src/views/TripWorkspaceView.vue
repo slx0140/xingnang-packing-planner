@@ -25,6 +25,10 @@
           <router-link :to="`/trips/${trip.id}/edit`" class="btn btn-sm btn-secondary">
             <Pencil :size="14" />编辑旅行
           </router-link>
+          <button type="button" class="btn btn-sm btn-secondary" :disabled="copying" @click="copyTrip">
+            <LoaderCircle v-if="copying" :size="14" class="spin" />
+            <Copy v-else :size="14" />复制为新旅行
+          </button>
           <template v-if="isCompleted">
             <button type="button" class="btn btn-sm btn-secondary" @click="reopenTrip">
               <RotateCcw :size="14" />重新开启打包
@@ -34,7 +38,10 @@
             <button type="button" class="btn btn-sm btn-secondary" @click="showApplyTemplate = true">
               <Files :size="14" />套用模板
             </button>
-            <button type="button" class="btn btn-sm btn-primary" @click="showGenerate = true">
+            <router-link v-if="needsDates" :to="`/trips/${trip.id}/edit?copy=1`" class="btn btn-sm btn-primary">
+              <CalendarDays :size="14" />补充行程日期
+            </router-link>
+            <button v-else type="button" class="btn btn-sm btn-primary" @click="openGenerate">
               <Sparkles :size="14" />生成清单
             </button>
           </template>
@@ -53,9 +60,11 @@
               <MapPin :size="15" />
               <span>{{ trip.destination }}</span>
               <i>·</i>
-              <span>{{ fmtDateRange(trip.startDate, trip.endDate) }}</span>
-              <i>·</i>
-              <span>{{ trip.days }} 天</span>
+              <span :class="{ 'date-pending': needsDates }">{{ fmtDateRange(trip.startDate, trip.endDate) }}</span>
+              <template v-if="trip.days">
+                <i>·</i>
+                <span>{{ trip.days }} 天</span>
+              </template>
               <i>·</i>
               <span>{{ trip.transport }}</span>
             </p>
@@ -67,9 +76,12 @@
 
           <div class="ws-countdown">
             <span class="cd-label" :class="countdown.tone">{{ countdown.label }}</span>
-            <span class="cd-sub">{{ fmtDateFull(trip.startDate) }}出发 · 共 {{ trip.days }} 天</span>
+            <span class="cd-sub">{{ countdownSub }}</span>
+            <router-link v-if="needsDates" :to="`/trips/${trip.id}/edit?copy=1`" class="btn btn-sm btn-primary end-btn">
+              <CalendarDays :size="15" />补充行程日期
+            </router-link>
             <button
-              v-if="!isCompleted"
+              v-else-if="!isCompleted"
               type="button"
               class="btn btn-sm btn-secondary end-btn"
               @click="finishTrip"
@@ -92,7 +104,7 @@
               <div class="progress-bar" :style="{ width: summary.progress + '%' }"></div>
             </div>
             <p class="stat-sub">
-              {{ summary.totalCount === 0 ? '清单为空，先生成或添加物品' : summary.unpackedCount === 0 ? '清单里的物品都打包好了' : `还有 ${summary.unpackedCount} 件未打包` }}
+              {{ summary.totalCount === 0 ? '清单为空，先生成或添加物品' : summary.unpackedCount === 0 ? '已全部打包' : `还有 ${summary.unpackedCount} 件未打包` }}
             </p>
           </div>
 
@@ -131,6 +143,19 @@
             </p>
             <p v-else class="essential-names">生成清单后，会把身份证、常用药、充电宝等标为必需品。</p>
           </div>
+        </div>
+
+        <div v-if="summary.categoryWeights && summary.categoryWeights.length" class="side-cats cat-strip">
+          <span class="cat-strip-label">分类重量</span>
+          <div class="cat-strip-list">
+            <span v-for="cw in summary.categoryWeights" :key="cw.category" class="cat-row" :class="{ heaviest: cw.heaviest }">
+              <span class="cat-label"><CategoryIcon :name="cw.category" :size="13" />{{ cw.category }}</span>
+              <span class="cat-weight num">{{ fmtWeight(cw.weight) }}</span>
+              <span class="cat-pct num">{{ cw.percent }}%</span>
+              <em v-if="cw.heaviest" class="cat-heavy">最重</em>
+            </span>
+          </div>
+          <span class="cat-strip-note">按 {{ summary.totalCount }} 项物品汇总，超重时可优先精简最重分类</span>
         </div>
       </section>
 
@@ -182,7 +207,7 @@
                 type="button"
                 class="side-item"
                 :class="{ active: filters.quick === opt.key }"
-                @click="filters.quick = opt.key"
+                @click="selectQuick(opt.key)"
               >
                 <span class="side-name">
                   <span class="side-dot" :class="opt.key"></span>{{ opt.label }}
@@ -212,19 +237,6 @@
             </div>
             <p class="side-summary-note">重量按“单件 × 数量”估算，是否超重以实际称重为准。</p>
           </div>
-
-          <div v-if="summary.categoryWeights && summary.categoryWeights.length" class="side-summary side-cats">
-            <p class="side-summary-title">分类重量</p>
-            <div v-for="cw in summary.categoryWeights" :key="cw.category" class="cat-row">
-              <span class="cat-label">
-                <CategoryIcon :name="cw.category" :size="13" />{{ cw.category }}
-                <em v-if="cw.heaviest" class="cat-heavy">最重</em>
-              </span>
-              <span class="cat-weight num">{{ fmtWeight(cw.weight) }}</span>
-              <span class="cat-pct num">{{ cw.percent }}%</span>
-            </div>
-            <p class="side-summary-note">按分类汇总 {{ summary.totalCount }} 项物品，超重时可优先精简最重分类。</p>
-          </div>
         </aside>
 
         <!-- 右侧清单 -->
@@ -232,23 +244,45 @@
           <div class="list-head">
             <div class="list-head-left">
               <h2>清单明细</h2>
-              <span class="list-count">显示 {{ displayItems.length }} 项 / 共 {{ allItems.length }} 项</span>
+              <span class="list-count">{{ packingMode ? `打包模式 · 仅显示未打包（剩余 ${summary.unpackedCount} 件）` : `显示 ${displayItems.length} 项 / 共 ${allItems.length} 项` }}</span>
             </div>
-            <div class="list-search">
-              <Search :size="15" class="list-search-icon" />
-              <input v-model="filters.keyword" type="text" placeholder="搜索物品或备注" maxlength="20" aria-label="搜索清单" />
-              <button v-if="filters.keyword" type="button" aria-label="清空搜索" @click="filters.keyword = ''"><X :size="14" /></button>
+            <div class="list-head-tools">
+              <button
+                type="button"
+                class="pack-switch"
+                :class="{ on: packingMode }"
+                role="switch"
+                :aria-checked="packingMode"
+                @click="togglePackingMode"
+              >
+                <span class="pack-track"><span class="pack-thumb"></span></span>
+                <PackageCheck :size="15" />打包模式
+              </button>
+              <div class="list-search">
+                <Search :size="15" class="list-search-icon" />
+                <input v-model="filters.keyword" type="text" placeholder="搜索物品或备注" maxlength="20" aria-label="搜索清单" />
+                <button v-if="filters.keyword" type="button" aria-label="清空搜索" @click="filters.keyword = ''"><X :size="14" /></button>
+              </div>
             </div>
           </div>
 
+          <!-- 打包模式下全部打包完成 -->
+          <EmptyState
+            v-if="packingMode && summary.totalCount > 0 && summary.unpackedCount === 0"
+            title="已全部打包"
+            description="这份清单里的物品都已勾选打包。关闭打包模式可以继续核对清单，或直接出发。"
+          >
+            <button type="button" class="btn btn-secondary" @click="togglePackingMode">退出打包模式</button>
+          </EmptyState>
+
           <!-- 空清单 -->
           <EmptyState
-            v-if="allItems.length === 0"
+            v-else-if="allItems.length === 0"
             title="清单还是空的"
             description="按规则生成一份清单预览，或套用已有模板。预览里确认后才会写进清单，之后可以继续增删、改数量。"
           >
             <template v-if="!isCompleted">
-              <button type="button" class="btn btn-primary" @click="showGenerate = true">
+              <button type="button" class="btn btn-primary" @click="openGenerate">
                 <Sparkles :size="16" />按规则生成清单
               </button>
               <button type="button" class="btn btn-secondary" @click="showApplyTemplate = true">
@@ -257,11 +291,16 @@
             </template>
           </EmptyState>
 
+          <!-- 打包模式加载未打包项 -->
+          <div v-else-if="packingMode && packingLoading" class="item-list packing-loading" aria-label="正在读取未打包物品">
+            <div v-for="n in 3" :key="n" class="skeleton" style="height: 56px; margin: 10px 12px; border-radius: 10px"></div>
+          </div>
+
           <!-- 筛选空 -->
           <EmptyState
             v-else-if="displayItems.length === 0"
             title="没有符合条件的物品"
-            description="当前分类、筛选条件或搜索词下没有物品，换个条件看看。"
+            :description="packingMode ? '打包模式下只显示未打包的物品，换个条件或关闭打包模式看看。' : '当前分类、筛选条件或搜索词下没有物品，换个条件看看。'"
             action-text="清除筛选"
             @action="clearFilters"
           />
@@ -424,6 +463,7 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowLeft, Pencil, Sparkles, Files, Plus, Minus, Trash2, Check, Search, X, Lock,
   MapPin, CloudSun, PencilLine, Save, CheckCircle2, RotateCcw, Layers, LoaderCircle,
+  Copy, CalendarDays, PackageCheck,
 } from 'lucide-vue-next'
 import EmptyState from '../components/EmptyState.vue'
 import CategoryIcon from '../components/CategoryIcon.vue'
@@ -457,9 +497,19 @@ const showApplyTemplate = ref(false)
 const showSaveTemplate = ref(false)
 const editingNoteId = ref(null)
 const noteDraft = ref('')
+const copying = ref(false)
+const packingMode = ref(false)
+const packingItems = ref([])
+const packingLoading = ref(false)
 
 const isCompleted = computed(() => trip.value && trip.value.status === 'COMPLETED')
+const needsDates = computed(() => Boolean(trip.value && (!trip.value.startDate || !trip.value.endDate)))
 const countdown = computed(() => tripCountdown(trip.value))
+const countdownSub = computed(() => {
+  if (!trip.value) return ''
+  if (needsDates.value) return '复制后请先补充出发和返程日期'
+  return `${fmtDateFull(trip.value.startDate)}出发 · 共 ${trip.value.days} 天`
+})
 const defaultTemplateName = computed(() => (trip.value ? `${trip.value.title} · 清单` : '旅行清单'))
 
 const categoryList = computed(() => {
@@ -492,7 +542,8 @@ const sourceCounts = computed(() => {
 
 const displayItems = computed(() => {
   const kw = filters.keyword.trim().toLowerCase()
-  return allItems.value.filter((item) => {
+  const base = packingMode.value ? packingItems.value : allItems.value
+  return base.filter((item) => {
     if (filters.category && item.category !== filters.category) return false
     if (filters.quick === 'unpacked' && item.packed) return false
     if (filters.quick === 'packed' && !item.packed) return false
@@ -522,6 +573,70 @@ function clearFilters() {
   filters.keyword = ''
 }
 
+function selectQuick(key) {
+  filters.quick = key
+  if (packingMode.value && key !== 'all') {
+    packingMode.value = false
+    packingItems.value = []
+  }
+}
+
+function openGenerate() {
+  if (needsDates.value) {
+    toast.info('请先补充出发和返程日期，再生成清单')
+    router.push({ path: `/trips/${trip.value.id}/edit`, query: { copy: '1' } })
+    return
+  }
+  showGenerate.value = true
+}
+
+async function copyTrip() {
+  if (copying.value || !trip.value) return
+  copying.value = true
+  try {
+    const copied = await tripsApi.copy(trip.value.id)
+    toast.success('已复制为新旅行，请补充出发和返程日期')
+    router.push({ path: `/trips/${copied.id}/edit`, query: { copy: '1' } })
+  } catch (e) {
+    toast.error(e.message || '复制失败，请稍后重试')
+  } finally {
+    copying.value = false
+  }
+}
+
+async function loadPackingItems() {
+  packingLoading.value = true
+  try {
+    // 打包模式只取未打包项：GET /api/trips/{id}/items?packed=0
+    const data = await tripsApi.items(tripId.value, { packed: 0 })
+    packingItems.value = data || []
+  } catch (e) {
+    toast.error(e.message || '未打包物品加载失败')
+    throw e
+  } finally {
+    packingLoading.value = false
+  }
+}
+
+async function togglePackingMode() {
+  if (packingMode.value) {
+    packingMode.value = false
+    packingItems.value = []
+    return
+  }
+  if (summary.value && summary.value.totalCount === 0) {
+    toast.info('清单还是空的，先添加物品再开始打包')
+    return
+  }
+  filters.quick = 'all'
+  packingMode.value = true
+  try {
+    await loadPackingItems()
+  } catch (e) {
+    packingMode.value = false
+  }
+}
+
 watch(categoryList, (list) => {
   if (filters.category && !list.some((c) => c.name === filters.category)) {
     filters.category = ''
@@ -529,7 +644,11 @@ watch(categoryList, (list) => {
 })
 
 async function loadAll(silent = false) {
-  if (!silent) loading.value = true
+  if (!silent) {
+    loading.value = true
+    packingMode.value = false
+    packingItems.value = []
+  }
   if (!silent) loadError.value = ''
   try {
     const [tripData, summaryData, itemData] = await Promise.all([
@@ -543,6 +662,13 @@ async function loadAll(silent = false) {
     if (silent) {
       // 静默刷新时保持滚动位置与筛选状态
       editingNoteId.value = null
+    }
+    if (silent && packingMode.value) {
+      try {
+        await loadPackingItems()
+      } catch (e) {
+        // 已提示错误，保持当前列表
+      }
     }
   } catch (e) {
     if (silent) {
@@ -573,6 +699,16 @@ function replaceItem(updated) {
   }
 }
 
+function replacePackingItem(updated) {
+  if (!updated) return
+  const index = packingItems.value.findIndex((i) => i.id === updated.id)
+  if (index > -1) {
+    const next = [...packingItems.value]
+    next.splice(index, 1, { ...packingItems.value[index], ...updated })
+    packingItems.value = next
+  }
+}
+
 async function togglePacked(item) {
   if (isCompleted.value || isPending(item.id)) return
   setPending(item.id, true)
@@ -580,6 +716,12 @@ async function togglePacked(item) {
   try {
     const updated = await tripItemsApi.update(item.id, { packed: nextPacked })
     replaceItem(updated)
+    if (packingMode.value && nextPacked) {
+      // 打包模式下已勾选的物品立即从未打包列表移除，进度与“已全部打包”状态由汇总驱动
+      packingItems.value = packingItems.value.filter((i) => i.id !== item.id)
+    } else {
+      replacePackingItem(updated)
+    }
     if (nextPacked && trip.value.status === 'PLANNING') {
       trip.value = { ...trip.value, status: 'PACKING' }
     }
@@ -599,6 +741,7 @@ async function updateQuantity(item, quantity) {
   try {
     const updated = await tripItemsApi.update(item.id, { quantity: target })
     replaceItem(updated)
+    replacePackingItem(updated)
     await refreshSummary()
     return true
   } catch (e) {
@@ -656,6 +799,7 @@ async function saveNote(item) {
   try {
     const updated = await tripItemsApi.update(item.id, { note })
     replaceItem(updated)
+    replacePackingItem(updated)
     cancelEditNote()
     toast.success('备注已保存')
   } catch (e) {
@@ -678,6 +822,7 @@ async function deleteItem(item) {
   try {
     await tripItemsApi.remove(item.id)
     allItems.value = allItems.value.filter((i) => i.id !== item.id)
+    packingItems.value = packingItems.value.filter((i) => i.id !== item.id)
     if (editingNoteId.value === item.id) cancelEditNote()
     await refreshSummary()
     toast.success(`已移除「${item.name}」`)
@@ -897,6 +1042,11 @@ onMounted(async () => {
   color: #c2ccc7;
 }
 
+.ws-meta .date-pending {
+  color: var(--amber);
+  font-weight: 600;
+}
+
 .ws-tags {
   display: flex;
   align-items: center;
@@ -964,6 +1114,54 @@ onMounted(async () => {
   margin-top: 19px;
   padding-top: 18px;
   border-top: 1px solid var(--line);
+}
+
+.cat-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 16px;
+  padding-top: 13px;
+  border-top: 1px solid var(--line);
+}
+
+.cat-strip-label {
+  flex-shrink: 0;
+  font-size: 12.5px;
+  color: var(--faint);
+}
+
+.cat-strip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.cat-strip .cat-row {
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #f4f7f5;
+}
+
+.cat-strip .cat-row.heaviest {
+  background: var(--amber-soft);
+}
+
+.cat-strip .cat-label {
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+.cat-strip .cat-pct {
+  width: auto;
+}
+
+.cat-strip-note {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--faint);
 }
 
 .ws-stat {
@@ -1195,10 +1393,6 @@ onMounted(async () => {
   color: var(--faint);
 }
 
-.side-cats {
-  margin-top: 10px;
-}
-
 .cat-row {
   display: flex;
   align-items: center;
@@ -1280,6 +1474,75 @@ onMounted(async () => {
 .list-count {
   font-size: 12.5px;
   color: var(--faint);
+}
+
+.list-head-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.pack-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.pack-switch:hover {
+  border-color: #b7c9c1;
+  color: var(--ink-2);
+}
+
+.pack-switch.on {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.pack-track {
+  position: relative;
+  display: inline-block;
+  width: 26px;
+  height: 15px;
+  border-radius: 999px;
+  background: #c9d5cf;
+  transition: background 0.15s ease;
+  flex-shrink: 0;
+}
+
+.pack-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s ease;
+}
+
+.pack-switch.on .pack-track {
+  background: var(--primary);
+}
+
+.pack-switch.on .pack-thumb {
+  transform: translateX(11px);
+}
+
+.packing-loading {
+  padding: 6px 0;
 }
 
 .list-search {
@@ -1632,6 +1895,11 @@ onMounted(async () => {
     display: none;
   }
 
+  .cat-strip-note {
+    margin-left: 0;
+    width: 100%;
+  }
+
   .ws-loading-grid {
     grid-template-columns: 1fr;
   }
@@ -1723,6 +1991,16 @@ onMounted(async () => {
 
   .list-search {
     width: 100%;
+  }
+
+  .list-head-tools {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .pack-switch {
+    flex: 0 0 auto;
   }
 
   .item-row {

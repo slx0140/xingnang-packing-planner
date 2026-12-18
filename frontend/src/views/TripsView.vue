@@ -74,6 +74,7 @@
           @review="goReview"
           @edit="goEdit"
           @remove="removeTrip"
+          @copy="copyTrip"
         />
       </div>
       <div v-if="totalPages > 1" class="pagination">
@@ -145,6 +146,7 @@ const list = ref([])
 const total = ref(0)
 const loading = ref(true)
 const error = ref('')
+const copyingId = ref(null)
 let searchTimer = null
 
 const totalPages = computed(() => Math.max(Math.ceil(total.value / pageSize), 1))
@@ -222,6 +224,20 @@ function goReview(trip) {
 
 function goEdit(trip) {
   router.push(`/trips/${trip.id}/edit`)
+}
+
+async function copyTrip(trip) {
+  if (copyingId.value) return
+  copyingId.value = trip.id
+  try {
+    const copied = await tripsApi.copy(trip.id)
+    toast.success('已复制为新旅行，请补充出发和返程日期')
+    router.push({ path: `/trips/${copied.id}/edit`, query: { copy: '1' } })
+  } catch (e) {
+    toast.error(e.message || '复制失败，请稍后重试')
+  } finally {
+    copyingId.value = null
+  }
 }
 
 async function removeTrip(trip) {

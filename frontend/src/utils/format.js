@@ -81,7 +81,7 @@ export function fmtDateWithWeek(value) {
 export function fmtDateRange(start, end) {
   const a = parseDate(start)
   const b = parseDate(end)
-  if (!a || !b) return ''
+  if (!a || !b) return '日期待确认'
   if (a.getFullYear() === b.getFullYear()) {
     return `${a.getMonth() + 1}月${a.getDate()}日 – ${b.getMonth() + 1}月${b.getDate()}日`
   }
@@ -109,14 +109,21 @@ export function tripDuration(start, end) {
 
 export function tripCountdown(trip) {
   if (!trip) return { label: '', short: '', tone: 'muted' }
-  const today = startOfToday()
-  const start = parseDate(trip.startDate)
-  const end = parseDate(trip.endDate)
-  const toStart = Math.round((start - today) / 86400000)
-  const toEnd = Math.round((end - today) / 86400000)
   if (trip.status === 'COMPLETED') {
     return { label: '旅行已结束', short: '已完成', tone: 'muted' }
   }
+  const today = startOfToday()
+  const start = parseDate(trip.startDate)
+  const end = parseDate(trip.endDate)
+  if (!start || !end) {
+    return { label: '日期待确认', short: '待定日期', tone: 'muted', pendingDate: true }
+  }
+  const fallbackStart = Math.round((start - today) / 86400000)
+  // 优先使用后端返回的 daysUntilStart，保证倒计时口径由服务端统一计算
+  const raw = trip.daysUntilStart
+  const toStart = raw === null || raw === undefined || raw === '' || !Number.isFinite(Number(raw))
+    ? fallbackStart : Number(raw)
+  const toEnd = Math.round((end - today) / 86400000)
   if (toStart > 0) {
     return { label: `距出发还有 ${toStart} 天`, short: `${toStart} 天后出发`, toStart, tone: 'normal' }
   }

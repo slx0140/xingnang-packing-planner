@@ -43,8 +43,10 @@
             <p class="focus-meta">
               <MapPin :size="15" />
               <span>{{ fmtDateRange(activeTrip.startDate, activeTrip.endDate) }}</span>
-              <i>·</i>
-              <span>{{ activeTrip.days }} 天</span>
+              <template v-if="activeTrip.days">
+                <i>·</i>
+                <span>{{ activeTrip.days }} 天</span>
+              </template>
               <i>·</i>
               <span>{{ activeTrip.transport }}</span>
               <template v-if="activeTrip.weatherText">
@@ -59,7 +61,11 @@
 
           <div class="focus-side">
             <span class="focus-countdown">{{ activeCountdown.label }}</span>
-            <span class="focus-countdown-sub">{{ fmtDateFull(activeTrip.startDate) }}出发 · 共 {{ activeTrip.days }} 天</span>
+            <span class="focus-countdown-sub">
+              {{ activeTrip.startDate && activeTrip.endDate
+                ? `${fmtDateFull(activeTrip.startDate)}出发 · 共 ${activeTrip.days} 天`
+                : '请补充出发和返程日期' }}
+            </span>
             <router-link :to="`/trips/${activeTrip.id}`" class="btn focus-btn">
               {{ activeTrip.itemCount === 0 ? '生成第一份清单' : activeTrip.status === 'PACKING' ? '继续打包' : '进入清单工作台' }}
               <ArrowRight :size="17" />
@@ -142,15 +148,18 @@
                 @click="$router.push(`/trips/${trip.id}`)"
               >
                 <span class="up-date">
-                  <strong class="num">{{ dayOf(trip.startDate) }}</strong>
-                  <small>{{ monthOf(trip.startDate) }}月</small>
+                  <template v-if="trip.startDate">
+                    <strong class="num">{{ dayOf(trip.startDate) }}</strong>
+                    <small>{{ monthOf(trip.startDate) }}月</small>
+                  </template>
+                  <strong v-else class="up-date-tbd">待定</strong>
                 </span>
                 <span class="up-main">
                   <span class="up-title-line">
                     <strong>{{ trip.title }}</strong>
                     <span v-if="trip.weatherText" class="up-weather">{{ trip.weatherText }}</span>
                   </span>
-                  <span class="up-meta">{{ trip.destination }} · {{ fmtDateRange(trip.startDate, trip.endDate) }} · {{ trip.days }} 天 · {{ trip.transport }}</span>
+                  <span class="up-meta">{{ trip.destination }} · {{ fmtDateRange(trip.startDate, trip.endDate) }}<template v-if="trip.days"> · {{ trip.days }} 天</template> · {{ trip.transport }}</span>
                   <span class="up-chips">
                     <span v-for="act in trip.activities" :key="act">{{ act }}</span>
                     <span class="up-count">{{ trip.itemCount ? `清单 ${trip.itemCount} 项` : '还没有清单' }}</span>
@@ -549,6 +558,12 @@ onMounted(load)
   font-size: 19px;
   font-weight: 700;
   color: var(--primary);
+}
+
+.up-date strong.up-date-tbd {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
 }
 
 .up-date small {

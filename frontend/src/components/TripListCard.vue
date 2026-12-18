@@ -19,9 +19,11 @@
           <MapPin :size="14" />
           <span>{{ trip.destination }}</span>
           <i>·</i>
-          <span>{{ fmtDateRange(trip.startDate, trip.endDate) }}</span>
-          <i>·</i>
-          <span>{{ trip.days }} 天</span>
+          <span :class="{ 'meta-pending': !trip.startDate || !trip.endDate }">{{ fmtDateRange(trip.startDate, trip.endDate) }}</span>
+          <template v-if="trip.days">
+            <i>·</i>
+            <span>{{ trip.days }} 天</span>
+          </template>
           <i>·</i>
           <span>{{ trip.transport }}</span>
         </p>
@@ -90,6 +92,9 @@
           {{ trip.status === 'COMPLETED' ? '查看复盘' : trip.status === 'PACKING' ? '继续打包' : '进入清单' }}
           <ArrowRight :size="15" />
         </button>
+        <button type="button" class="btn btn-sm btn-ghost btn-icon" title="复制为新旅行" aria-label="复制为新旅行" @click="$emit('copy', trip)">
+          <Copy :size="15" />
+        </button>
         <button type="button" class="btn btn-sm btn-ghost btn-icon" title="编辑旅行" aria-label="编辑旅行" @click="$emit('edit', trip)">
           <Pencil :size="15" />
         </button>
@@ -103,7 +108,7 @@
 
 <script setup>
 import { computed } from 'vue'
-import { MapPin, CloudSun, ArrowRight, Pencil, Trash2 } from 'lucide-vue-next'
+import { MapPin, CloudSun, ArrowRight, Pencil, Trash2, Copy } from 'lucide-vue-next'
 import {
   fmtWeight, fmtDateRange, statusLabel, parseDate, tripCountdown, clampPercent,
 } from '../utils/format'
@@ -112,7 +117,7 @@ const props = defineProps({
   trip: { type: Object, required: true },
 })
 
-defineEmits(['open', 'edit', 'remove', 'review'])
+defineEmits(['open', 'edit', 'remove', 'review', 'copy'])
 
 const date = computed(() => parseDate(props.trip.startDate) || new Date())
 const month = computed(() => date.value.getMonth() + 1)
@@ -389,6 +394,11 @@ const weightPercent = computed(() => {
 
 .trip-actions .btn-primary {
   margin-right: 4px;
+}
+
+.meta-pending {
+  color: var(--amber);
+  font-weight: 600;
 }
 
 @media (max-width: 860px) {

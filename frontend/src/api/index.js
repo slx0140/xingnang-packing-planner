@@ -29,6 +29,7 @@ export const tripsApi = {
   create: (data) => http.post('/trips', data),
   update: (id, data) => http.put(`/trips/${id}`, data),
   remove: (id) => http.delete(`/trips/${id}`),
+  copy: (id) => http.post(`/trips/${id}/copy`),
   generate: (id) => http.post(`/trips/${id}/generate-items`),
   batchSave: (id, items) => http.post(`/trips/${id}/items/batch`, { items }),
   items: (id, params) => http.get(`/trips/${id}/items`, { params }),

@@ -10,7 +10,9 @@
       <div>
         <h1>{{ isEdit ? '编辑旅行' : '新建旅行' }}</h1>
         <p class="sub">
-          {{ isEdit ? '调整目的地、日期、活动或重量预算，已有清单不会丢失。' : '先定下去哪、去几天、做什么，清单和重量会跟着算出来。' }}
+          {{ isCopyFlow
+            ? '复制出的行程与清单已带入，请补充新的出发和返程日期后保存。'
+            : isEdit ? '调整目的地、日期、活动或重量预算，已有清单不会丢失。' : '先定下去哪、去几天、做什么，清单和重量会跟着算出来。' }}
         </p>
       </div>
     </div>
@@ -36,6 +38,11 @@
         <div v-if="submitError" class="banner banner-danger form-banner" role="alert">
           <CircleAlert :size="17" />
           <span>{{ submitError }}</span>
+        </div>
+
+        <div v-if="isCopyFlow" class="banner banner-teal form-banner copy-hint" role="status">
+          <Copy :size="17" />
+          <span>这是复制出的新旅行：目的地、活动、预算和清单都已保留（物品均为未打包）。请确认新的出发和返程日期后保存。</span>
         </div>
 
         <section class="card form-section">
@@ -319,7 +326,7 @@ import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowLeft, MapPin, Check, Save, Sparkles, Files, LoaderCircle, CircleAlert,
-  Plane, TrainFront, Car, Bus,
+  Plane, TrainFront, Car, Bus, Copy,
 } from 'lucide-vue-next'
 import EmptyState from '../components/EmptyState.vue'
 import { tripsApi, templatesApi } from '../api'
@@ -333,6 +340,7 @@ const route = useRoute()
 const router = useRouter()
 
 const isEdit = computed(() => route.name === 'trip-edit')
+const isCopyFlow = computed(() => isEdit.value && route.query.copy === '1')
 const tripId = computed(() => route.params.id)
 const budgetPresets = [6, 8, 10, 12, 15]
 
@@ -508,7 +516,7 @@ async function submit(mode) {
     const payload = buildPayload()
     if (isEdit.value) {
       await tripsApi.update(tripId.value, payload)
-      toast.success('旅行信息已更新')
+      toast.success(isCopyFlow.value ? '副本日期已确认，清单已保留' : '旅行信息已更新')
       router.push(`/trips/${tripId.value}`)
       return
     }

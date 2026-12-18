@@ -22,6 +22,7 @@
     <!-- 加载失败 -->
     <div v-else-if="loadError" class="card" style="margin-top: 40px">
       <EmptyState title="清单预览生成失败" :description="loadError" action-text="重新生成" @action="generate">
+        <router-link v-if="/日期/.test(loadError)" :to="`/trips/${tripId}/edit?copy=1`" class="btn btn-primary">补充行程日期</router-link>
         <router-link :to="`/trips/${tripId}`" class="btn btn-secondary">返回清单工作台</router-link>
       </EmptyState>
     </div>

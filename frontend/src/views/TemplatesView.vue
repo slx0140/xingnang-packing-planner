@@ -187,6 +187,9 @@
           <div class="hist-actions">
             <router-link :to="`/trips/${trip.id}/review`" class="btn btn-sm btn-primary">查看复盘 <ArrowRight :size="15" /></router-link>
             <router-link :to="`/trips/${trip.id}`" class="btn btn-sm btn-secondary">打开清单</router-link>
+            <button type="button" class="btn btn-sm btn-secondary" :disabled="copyingId === trip.id" @click="copyTrip(trip)">
+              <Copy :size="14" />复制为新旅行
+            </button>
           </div>
         </article>
       </div>
@@ -275,7 +278,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  Files, History, Map, MapPin, ArrowRight, ArrowUpRight, Pencil, Trash2, LoaderCircle, CircleAlert,
+  Files, History, Map, MapPin, ArrowRight, ArrowUpRight, Pencil, Trash2, LoaderCircle, CircleAlert, Copy,
 } from 'lucide-vue-next'
 import EmptyState from '../components/EmptyState.vue'
 import CategoryIcon from '../components/CategoryIcon.vue'
@@ -304,6 +307,7 @@ const histError = ref('')
 
 const showApply = ref(false)
 const applyTarget = ref(null)
+const copyingId = ref(null)
 
 const detailOpen = ref(false)
 const detailLoading = ref(false)
@@ -450,6 +454,20 @@ async function saveEdit() {
     editError.value = e.message || '保存失败，请稍后重试'
   } finally {
     editSaving.value = false
+  }
+}
+
+async function copyTrip(trip) {
+  if (copyingId.value) return
+  copyingId.value = trip.id
+  try {
+    const copied = await tripsApi.copy(trip.id)
+    toast.success('已复制为新旅行，请补充出发和返程日期')
+    router.push({ path: `/trips/${copied.id}/edit`, query: { copy: '1' } })
+  } catch (e) {
+    toast.error(e.message || '复制失败，请稍后重试')
+  } finally {
+    copyingId.value = null
   }
 }
 
