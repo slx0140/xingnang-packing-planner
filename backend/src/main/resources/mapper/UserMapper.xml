@@ -2,16 +2,40 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.xingnang.mapper.UserMapper">
 
+    <sql id="userColumns">
+        id, username, password_hash, real_name, email, phone, role, created_at
+    </sql>
+
     <select id="findByUsername" resultType="com.xingnang.entity.User">
-        SELECT id, username, password_hash, real_name, role, created_at
+        SELECT <include refid="userColumns"/>
         FROM `user`
         WHERE username = #{username}
         LIMIT 1
     </select>
 
     <select id="findById" resultType="com.xingnang.entity.User">
-        SELECT id, username, password_hash, real_name, role, created_at
+        SELECT <include refid="userColumns"/>
         FROM `user`
         WHERE id = #{id}
     </select>
+
+    <insert id="insert" parameterType="com.xingnang.entity.User" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO `user` (username, password_hash, real_name, email, phone, role)
+        VALUES (#{username}, #{passwordHash}, #{realName}, #{email}, #{phone}, #{role})
+    </insert>
+
+    <update id="updateProfile" parameterType="com.xingnang.entity.User">
+        UPDATE `user`
+        SET real_name = #{realName},
+            email = #{email},
+            phone = #{phone}
+        WHERE id = #{id}
+    </update>
+
+    <update id="updatePassword">
+        UPDATE `user`
+        SET password_hash = #{passwordHash}
+        WHERE id = #{id}
+    </update>
+
 </mapper>

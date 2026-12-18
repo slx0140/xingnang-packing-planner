@@ -29,6 +29,8 @@ CREATE TABLE `user` (
   `username`      VARCHAR(50)  NOT NULL COMMENT '登录名',
   `password_hash` VARCHAR(100) NOT NULL COMMENT 'BCrypt 密码哈希',
   `real_name`     VARCHAR(50)  NOT NULL DEFAULT '' COMMENT '姓名',
+  `email`         VARCHAR(100) NOT NULL DEFAULT '' COMMENT '邮箱',
+  `phone`         VARCHAR(20)  NOT NULL DEFAULT '' COMMENT '手机号',
   `role`          VARCHAR(20)  NOT NULL DEFAULT 'USER' COMMENT 'USER 普通用户 / ADMIN 管理员',
   `created_at`    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -153,9 +155,9 @@ CREATE TABLE `template_item` (
 -- =====================================================================
 
 -- 密码明文均为 123456，下面为 BCrypt 哈希
-INSERT INTO `user` (`id`, `username`, `password_hash`, `real_name`, `role`, `created_at`) VALUES
-(1, 'demo',  '$2a$10$x.EYv2Jo7u2LqlAc2ENae.1ydWbrMRMQrlAs5eVXPOhhUm6CVJ.he', '林晓', 'USER',  DATE_SUB(NOW(), INTERVAL 60 DAY)),
-(2, 'admin', '$2a$10$x.EYv2Jo7u2LqlAc2ENae.1ydWbrMRMQrlAs5eVXPOhhUm6CVJ.he', '周屿', 'ADMIN', DATE_SUB(NOW(), INTERVAL 60 DAY));
+INSERT INTO `user` (`id`, `username`, `password_hash`, `real_name`, `email`, `phone`, `role`, `created_at`) VALUES
+(1, 'demo',  '$2a$10$x.EYv2Jo7u2LqlAc2ENae.1ydWbrMRMQrlAs5eVXPOhhUm6CVJ.he', '林晓', 'demo@xingnang.local',  '13800000001', 'USER',  DATE_SUB(NOW(), INTERVAL 60 DAY)),
+(2, 'admin', '$2a$10$x.EYv2Jo7u2LqlAc2ENae.1ydWbrMRMQrlAs5eVXPOhhUm6CVJ.he', '周屿', 'admin@xingnang.local', '13800000002', 'ADMIN', DATE_SUB(NOW(), INTERVAL 60 DAY));
 
 INSERT INTO `category` (`id`, `name`, `sort_order`) VALUES
 (1, '证件票据', 1),
