@@ -25,6 +25,10 @@ public class GeneratePreviewVO {
     private Integer essentialCount;
     private Integer downweightedCount;
     private Integer existsCount;
+    /** 本次合并的“我的必带物品”数量（启用且设为默认带入） */
+    private Integer userDefaultCount;
+    /** 被个人必带同名同分类覆盖、未重复推荐的公共规则条数 */
+    private Integer userOverriddenCount;
 
     /** LIVE 实时天气 / SEASON_FALLBACK 季节规则降级 */
     private String weatherSource;

@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xingnang.mapper.UserItemMapper">
+
+    <sql id="userItemColumns">
+        id, user_id, name, category, default_quantity, default_weight, always_include, enabled,
+        note, sort_order, created_at, updated_at
+    </sql>
+
+    <select id="selectByUser" resultType="com.xingnang.entity.UserItem">
+        SELECT <include refid="userItemColumns"/>
+        FROM user_item
+        WHERE user_id = #{userId}
+        <if test="category != null and category != ''">
+            AND category = #{category}
+        </if>
+        <if test="enabled != null">
+            AND enabled = #{enabled}
+        </if>
+        ORDER BY sort_order ASC, id DESC
+    </select>
+
+    <select id="selectAutoInclude" resultType="com.xingnang.entity.UserItem">
+        SELECT <include refid="userItemColumns"/>
+        FROM user_item
+        WHERE user_id = #{userId}
+          AND enabled = 1
+          AND always_include = 1
+        ORDER BY sort_order ASC, id ASC
+    </select>
+
+    <select id="findById" resultType="com.xingnang.entity.UserItem">
+        SELECT <include refid="userItemColumns"/>
+        FROM user_item
+        WHERE id = #{id}
+    </select>
+
+    <select id="findByUserAndNameCategory" resultType="com.xingnang.entity.UserItem">
+        SELECT <include refid="userItemColumns"/>
+        FROM user_item
+        WHERE user_id = #{userId}
+          AND name = #{name}
+          AND category = #{category}
+        LIMIT 1
+    </select>
+
+    <select id="selectSummary" resultType="com.xingnang.vo.UserItemListVO">
+        SELECT COUNT(*) AS total_count,
+               COALESCE(SUM(CASE WHEN enabled = 1 THEN 1 ELSE 0 END), 0) AS enabled_count,
+               COALESCE(SUM(CASE WHEN enabled = 0 THEN 1 ELSE 0 END), 0) AS disabled_count,
+               COALESCE(SUM(CASE WHEN enabled = 1 AND always_include = 1 THEN 1 ELSE 0 END), 0) AS auto_include_count,
+               COALESCE(SUM(CASE WHEN enabled = 1 AND always_include = 1
+                                 THEN default_weight * default_quantity ELSE 0 END), 0) AS auto_include_weight
+        FROM user_item
+        WHERE user_id = #{userId}
+    </select>
+
+    <insert id="insert" parameterType="com.xingnang.entity.UserItem" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO user_item (user_id, name, category, default_quantity, default_weight,
+                               always_include, enabled, note, sort_order)
+        VALUES (#{userId}, #{name}, #{category}, #{defaultQuantity}, #{defaultWeight},
+                #{alwaysInclude}, #{enabled}, #{note}, #{sortOrder})
+    </insert>
+
+    <update id="update" parameterType="com.xingnang.entity.UserItem">
+        UPDATE user_item
+        SET name = #{name},
+            category = #{category},
+            default_quantity = #{defaultQuantity},
+            default_weight = #{defaultWeight},
+            always_include = #{alwaysInclude},
+            enabled = #{enabled},
+            note = #{note},
+            sort_order = #{sortOrder},
+            updated_at = NOW()
+        WHERE id = #{id} AND user_id = #{userId}
+    </update>
+
+    <update id="updateEnabled">
+        UPDATE user_item
+        SET enabled = #{enabled},
+            updated_at = NOW()
+        WHERE id = #{id}
+    </update>
+
+    <delete id="deleteById">
+        DELETE FROM user_item WHERE id = #{id}
+    </delete>
+</mapper>

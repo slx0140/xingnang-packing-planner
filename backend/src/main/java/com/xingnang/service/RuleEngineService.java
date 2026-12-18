@@ -3,9 +3,11 @@ package com.xingnang.service;
 import com.xingnang.entity.Item;
 import com.xingnang.entity.Trip;
 import com.xingnang.entity.TripItem;
+import com.xingnang.entity.UserItem;
 import com.xingnang.mapper.ItemMapper;
 import com.xingnang.mapper.TripItemMapper;
 import com.xingnang.mapper.TripMapper;
+import com.xingnang.mapper.UserItemMapper;
 import com.xingnang.util.TagUtil;
 import com.xingnang.util.WeightUtil;
 import com.xingnang.vo.GeneratePreviewVO;
@@ -30,7 +32,8 @@ import java.util.Set;
 
 /**
  * 规则引擎：只生成“预览”，不直接保存清单项。
- * 规则顺序：公共物品库匹配（必需品 + 季节 ∩ 活动 + 天数数量）→ 天气调整（实时或降级）→ 复盘降权。
+ * 规则顺序：我的必带物品（个人设置优先）→ 公共物品库匹配（必需品 + 季节 ∩ 活动 + 天数数量）
+ * → 按 name+category 去重（用户必带优先）→ 天气调整（实时或降级）→ 复盘降权。
  */
 @Service
 public class RuleEngineService {
@@ -46,6 +49,9 @@ public class RuleEngineService {
 
     @Autowired
     private TripMapper tripMapper;
+
+    @Autowired
+    private UserItemMapper userItemMapper;
 
     @Autowired
     private WeatherService weatherService;
@@ -80,9 +86,11 @@ public class RuleEngineService {
 
         List<Item> library = itemMapper.selectAllPublic();
         Map<String, Item> libraryByName = new LinkedHashMap<String, Item>();
+        Map<String, Item> libraryByKey = new HashMap<String, Item>();
         Map<String, Integer> categoryOrder = new HashMap<String, Integer>();
         for (Item item : library) {
             libraryByName.put(item.getName(), item);
+            libraryByKey.put(UserItemService.dedupeKey(item.getName(), item.getCategoryName()), item);
             if (item.getCategorySort() != null) {
                 categoryOrder.put(item.getCategoryName(), item.getCategorySort());
             }
@@ -90,7 +98,40 @@ public class RuleEngineService {
 
         List<Candidate> candidates = new ArrayList<Candidate>();
 
-        // 1. 公共物品库匹配：必需品始终纳入；非必需品要求季节与活动同时匹配
+        // 0. 我的必带物品：当前用户 启用中 且 设为“默认带入”的记录优先进入预览
+        List<UserItem> personalItems = userItemMapper.selectAutoInclude(userId);
+        Set<String> userKeys = new HashSet<String>();
+        int userDefaultCount = 0;
+        int userOverriddenCount = 0;
+        for (UserItem personal : personalItems) {
+            String personalName = personal.getName() == null ? "" : personal.getName().trim();
+            String personalCategory = personal.getCategory() == null ? "" : personal.getCategory().trim();
+            if (personalName.isEmpty() || personalCategory.isEmpty()) {
+                continue;
+            }
+            String personalKey = UserItemService.dedupeKey(personalName, personalCategory);
+            if (!userKeys.add(personalKey)) {
+                continue;
+            }
+            // 同名同分类可关联公共物品库的 item_id；自定义物品保持 itemId 为空
+            Item matched = libraryByKey.get(personalKey);
+            Candidate c = new Candidate();
+            c.itemId = matched == null ? null : matched.getId();
+            c.name = personalName;
+            c.category = personalCategory;
+            Integer categorySort = categoryOrder.get(personalCategory);
+            c.categorySort = categorySort == null ? 99 : categorySort;
+            int personalQty = personal.getDefaultQuantity() == null ? 1 : personal.getDefaultQuantity();
+            c.quantity = Math.max(1, Math.min(99, personalQty));
+            c.weight = WeightUtil.scale2(personal.getDefaultWeight());
+            c.essential = true;
+            c.reason = "我的必带物品，生成清单时默认带入";
+            c.source = "USER_DEFAULT";
+            candidates.add(c);
+            userDefaultCount++;
+        }
+
+        // 1. 公共物品库匹配：必需品始终纳入；非必需品要求季节与活动同时匹配；同名同分类已被个人必带覆盖则跳过
         for (Item item : library) {
             boolean essential = Integer.valueOf(1).equals(item.getEssential());
             boolean seasonMatch = TagUtil.matches(item.getSeasonTags(), seasons);
@@ -106,6 +147,10 @@ public class RuleEngineService {
                 if ("保暖内衣".equals(item.getName()) && weather.getTempMin() != null && weather.getTempMin() > 10) {
                     continue;
                 }
+            }
+            if (userKeys.contains(UserItemService.dedupeKey(item.getName(), item.getCategoryName()))) {
+                userOverriddenCount++;
+                continue;
             }
             int quantity = quantityFor(item.getName(), days);
             Candidate c = new Candidate();
@@ -237,6 +282,8 @@ public class RuleEngineService {
         preview.setEssentialCount(essentialCount);
         preview.setDownweightedCount(downweightedCount);
         preview.setExistsCount(existsCount);
+        preview.setUserDefaultCount(userDefaultCount);
+        preview.setUserOverriddenCount(userOverriddenCount);
         preview.setWeatherSource(weather.getSource());
         preview.setWeatherMessage(weather.getMessage());
         preview.setWeatherText(live ? weather.getText() : null);
@@ -248,7 +295,12 @@ public class RuleEngineService {
         List<String> notes = new ArrayList<String>();
         notes.add(days + " 天行程：上衣 " + days + " 件、下装 " + ((days + 1) / 2) + " 条、内衣 " + days
                 + " 件、袜子 " + days + " 双，薄外套 1 件");
-        notes.add("必需品 " + essentialCount + " 件始终推荐，不参与复盘降权");
+        notes.add("必需品与个人必带共 " + essentialCount + " 项始终推荐，不参与复盘降权");
+        if (userDefaultCount > 0) {
+            notes.add("已合并我的必带物品 " + userDefaultCount + " 件，个人设置优先"
+                    + (userOverriddenCount > 0 ? "，替代 " + userOverriddenCount + " 条同名同分类的公共规则" : "")
+                    + "；停用或关闭「默认带入」后不再自动带入新清单");
+        }
         if (live) {
             notes.add("已结合目的地天气调整衣物与雨具" + (weatherDrivenCount > 0 ? "，其中 " + weatherDrivenCount + " 件由天气触发" : ""));
         } else {
@@ -482,7 +534,7 @@ public class RuleEngineService {
     }
 
     private String nameKey(String name, String category) {
-        return (name == null ? "" : name) + "|" + (category == null ? "" : category);
+        return UserItemService.dedupeKey(name, category);
     }
 
     private static class HistoryStat {

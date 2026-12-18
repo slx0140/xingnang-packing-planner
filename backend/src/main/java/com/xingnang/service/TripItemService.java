@@ -189,29 +189,36 @@ public class TripItemService {
             if (req.getQuantity() == null || req.getQuantity() < 1 || req.getQuantity() > 99) {
                 throw new BizException(400, "物品数量需在 1 到 99 之间");
             }
-            String name = trimToNull(req.getName());
-            String category = trimToNull(req.getCategory());
-            if (name == null || category == null) {
-                throw new BizException(400, "物品名称与分类不能为空");
-            }
+            String source = normalizeSource(req.getSource());
             Long itemId = req.getItemId();
+            String name;
+            String category;
             BigDecimal weight;
             if (itemId != null) {
                 Item lib = requirePublicItem(itemId);
                 name = lib.getName();
                 category = lib.getCategoryName();
-                weight = lib.getDefaultWeight();
+                if ("USER_DEFAULT".equals(source)) {
+                    // 个人必带关联了公共物品库时，仍保留用户在“我的必带物品”里设置的重量
+                    weight = parseWeight(req.getWeight(), "请填写单件重量");
+                } else {
+                    weight = lib.getDefaultWeight();
+                }
             } else {
+                name = trimToNull(req.getName());
+                category = trimToNull(req.getCategory());
+                if (name == null) {
+                    throw new BizException(400, "请填写物品名称");
+                }
+                if (name.length() > 30) {
+                    throw new BizException(400, "物品名称不能超过 30 个字");
+                }
+                if (category == null) {
+                    throw new BizException(400, "请选择物品分类");
+                }
                 requireCategory(category);
-                if (req.getWeight() == null) {
-                    throw new BizException(400, "自定义物品必须填写单件重量");
-                }
-                weight = req.getWeight().setScale(2, RoundingMode.HALF_UP);
-                if (weight.compareTo(new BigDecimal("0.01")) < 0 || weight.compareTo(new BigDecimal("20")) > 0) {
-                    throw new BizException(400, "单件重量需在 0.01kg 到 20kg 之间");
-                }
+                weight = parseWeight(req.getWeight(), "自定义物品必须填写单件重量");
             }
-            String source = normalizeSource(req.getSource());
             String note = req.getNote() == null ? "" : req.getNote().trim();
             if (note.length() > 120) {
                 note = note.substring(0, 120);
@@ -399,10 +406,22 @@ public class TripItemService {
             return "RULE";
         }
         String value = source.trim().toUpperCase();
-        if ("RULE".equals(value) || "TEMPLATE".equals(value) || "MANUAL".equals(value)) {
+        if ("RULE".equals(value) || "TEMPLATE".equals(value) || "MANUAL".equals(value)
+                || "USER_DEFAULT".equals(value)) {
             return value;
         }
         return "RULE";
+    }
+
+    private BigDecimal parseWeight(BigDecimal raw, String missingMessage) {
+        if (raw == null) {
+            throw new BizException(400, missingMessage);
+        }
+        BigDecimal weight = raw.setScale(2, RoundingMode.HALF_UP);
+        if (weight.compareTo(new BigDecimal("0.01")) < 0 || weight.compareTo(new BigDecimal("20")) > 0) {
+            throw new BizException(400, "单件重量需在 0.01kg 到 20kg 之间");
+        }
+        return weight;
     }
 
     private String trimToNull(String value) {
