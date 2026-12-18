@@ -37,8 +37,18 @@
             <KeyRound :size="18" />
             <span>修改密码</span>
           </button>
+          <button
+            type="button"
+            class="acc-tab"
+            :class="{ active: tab === 'items' }"
+            :aria-current="tab === 'items' ? 'page' : undefined"
+            @click="tab = 'items'"
+          >
+            <Backpack :size="18" />
+            <span>必带物品</span>
+          </button>
         </nav>
-        <p class="acc-nav-note">账号资料仅自己可见，其他用户无法查看或修改。</p>
+        <p class="acc-nav-note">账号资料与必带物品仅自己可见，其他用户无法查看或修改。</p>
       </aside>
 
       <section class="acc-content card">
@@ -166,7 +176,7 @@
         </template>
 
         <!-- 修改密码 -->
-        <template v-else>
+        <template v-else-if="tab === 'password'">
           <div class="acc-head">
             <div>
               <h2>修改密码</h2>
@@ -261,6 +271,9 @@
             </div>
           </form>
         </template>
+
+        <!-- 我的必带物品 -->
+        <UserItemsPanel v-else-if="tab === 'items'" />
       </section>
     </div>
   </div>
@@ -269,9 +282,10 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import {
-  UserRound, KeyRound, Lock, Mail, Phone, Save, RotateCcw, ShieldCheck,
+  UserRound, KeyRound, Backpack, Lock, Mail, Phone, Save, RotateCcw, ShieldCheck,
   CircleAlert, CircleCheck, LoaderCircle,
 } from 'lucide-vue-next'
+import UserItemsPanel from '../components/UserItemsPanel.vue'
 import { meApi } from '../api'
 import { useAuth } from '../store/auth'
 import { toast } from '../store/toast'
@@ -678,14 +692,17 @@ onMounted(loadProfile)
   .acc-tabs {
     flex-direction: row;
     padding: 12px 0 0;
-    gap: 6px;
+    gap: 4px;
   }
 
   .acc-tab {
     flex: 1;
     justify-content: center;
+    gap: 7px;
     height: 40px;
-    padding: 0 8px;
+    padding: 0 6px;
+    font-size: 13px;
+    white-space: nowrap;
   }
 
   .acc-tab.active::before {

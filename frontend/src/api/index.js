@@ -11,6 +11,14 @@ export const meApi = {
   changePassword: (data) => http.put('/me/password', data),
 }
 
+export const userItemsApi = {
+  list: (params) => http.get('/me/items', { params }),
+  create: (data) => http.post('/me/items', data),
+  update: (id, data) => http.put(`/me/items/${id}`, data),
+  toggle: (id, enabled) => http.put(`/me/items/${id}/toggle`, { enabled }),
+  remove: (id) => http.delete(`/me/items/${id}`),
+}
+
 export const dashboardApi = {
   get: () => http.get('/dashboard'),
 }

@@ -118,7 +118,8 @@
             <div class="pv-main" @click="row.checked = !row.checked">
               <div class="pv-title">
                 <strong>{{ row.name }}</strong>
-                <span v-if="row.essential" class="pv-badge essential">必需品</span>
+                <span v-if="row.source === 'USER_DEFAULT'" class="pv-badge personal">个人必带</span>
+                <span v-else-if="row.essential" class="pv-badge essential">必需品</span>
                 <span v-if="row.downweighted" class="pv-badge down">已降权</span>
                 <span v-if="row.exists" class="pv-badge exists">清单已有 {{ row.existingQuantity }} 件</span>
               </div>
@@ -293,7 +294,7 @@ async function save() {
       category: row.category,
       quantity: normalizedQty,
       weight: Number(row.weight),
-      source: 'RULE',
+      source: row.source === 'USER_DEFAULT' ? 'USER_DEFAULT' : 'RULE',
       note,
     }
   })
@@ -622,6 +623,11 @@ watch(
 .pv-badge.essential {
   background: var(--amber-soft);
   color: var(--amber);
+}
+
+.pv-badge.personal {
+  background: var(--primary-soft);
+  color: var(--primary);
 }
 
 .pv-badge.down {

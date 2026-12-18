@@ -18,6 +18,7 @@ export const SOURCE_LABEL = {
   RULE: '规则生成',
   MANUAL: '手动添加',
   TEMPLATE: '模板复用',
+  USER_DEFAULT: '个人必带',
 }
 
 export function parseDate(value) {

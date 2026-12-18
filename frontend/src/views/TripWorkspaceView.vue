@@ -199,6 +199,10 @@
               <strong class="num">{{ sourceCounts.RULE }}</strong>
             </div>
             <div class="source-row">
+              <span>个人必带</span>
+              <strong class="num">{{ sourceCounts.USER_DEFAULT }}</strong>
+            </div>
+            <div class="source-row">
               <span>手动添加</span>
               <strong class="num">{{ sourceCounts.MANUAL }}</strong>
             </div>
@@ -465,7 +469,7 @@ const quickOptions = computed(() => [
 ])
 
 const sourceCounts = computed(() => {
-  const counts = { RULE: 0, MANUAL: 0, TEMPLATE: 0 }
+  const counts = { RULE: 0, MANUAL: 0, TEMPLATE: 0, USER_DEFAULT: 0 }
   for (const item of allItems.value) {
     if (counts[item.source] !== undefined) counts[item.source] += 1
     else counts.MANUAL += 1
