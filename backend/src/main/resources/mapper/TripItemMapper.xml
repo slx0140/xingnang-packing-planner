@@ -106,6 +106,17 @@
         WHERE ti.trip_id = #{tripId}
     </select>
 
+    <select id="selectCategoryWeights" resultType="com.xingnang.vo.CategoryWeightVO">
+        SELECT ti.category AS category,
+               COUNT(*) AS item_count,
+               COALESCE(SUM(ti.quantity), 0) AS quantity,
+               COALESCE(SUM(ti.weight * ti.quantity), 0) AS weight
+        FROM trip_item ti
+        WHERE ti.trip_id = #{tripId}
+        GROUP BY ti.category
+        ORDER BY weight DESC, ti.category ASC
+    </select>
+
     <select id="selectEssentialUnpackedNames" resultType="string">
         SELECT ti.name
         FROM trip_item ti
