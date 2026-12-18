@@ -101,8 +101,21 @@ public class RuleEngineService {
         // 0. 我的必带物品：当前用户 启用中 且 设为“默认带入”的记录优先进入预览
         List<UserItem> personalItems = userItemMapper.selectAutoInclude(userId);
         Set<String> userKeys = new HashSet<String>();
+        // 已停用的个人必带：记录保留，但新清单不再自动带入（同名同分类公共规则也不再推荐）
+        Set<String> disabledUserKeys = new HashSet<String>();
+        for (UserItem own : userItemMapper.selectByUser(userId, null, null)) {
+            if (Integer.valueOf(1).equals(own.getEnabled())) {
+                continue;
+            }
+            String ownName = own.getName() == null ? "" : own.getName().trim();
+            String ownCategory = own.getCategory() == null ? "" : own.getCategory().trim();
+            if (!ownName.isEmpty() && !ownCategory.isEmpty()) {
+                disabledUserKeys.add(UserItemService.dedupeKey(ownName, ownCategory));
+            }
+        }
         int userDefaultCount = 0;
         int userOverriddenCount = 0;
+        int userDisabledSkipped = 0;
         for (UserItem personal : personalItems) {
             String personalName = personal.getName() == null ? "" : personal.getName().trim();
             String personalCategory = personal.getCategory() == null ? "" : personal.getCategory().trim();
@@ -127,6 +140,7 @@ public class RuleEngineService {
             c.essential = true;
             c.reason = "我的必带物品，生成清单时默认带入";
             c.source = "USER_DEFAULT";
+            c.note = personal.getNote() == null ? "" : personal.getNote().trim();
             candidates.add(c);
             userDefaultCount++;
         }
@@ -148,7 +162,13 @@ public class RuleEngineService {
                     continue;
                 }
             }
-            if (userKeys.contains(UserItemService.dedupeKey(item.getName(), item.getCategoryName()))) {
+            String publicKey = UserItemService.dedupeKey(item.getName(), item.getCategoryName());
+            if (disabledUserKeys.contains(publicKey)) {
+                // 用户主动停用了这件个人必带，公共规则也不再把它带回新清单
+                userDisabledSkipped++;
+                continue;
+            }
+            if (userKeys.contains(publicKey)) {
                 userOverriddenCount++;
                 continue;
             }
@@ -169,6 +189,17 @@ public class RuleEngineService {
         // 2. 天气驱动调整（仅实时天气可用时；失败时完全按季节规则）
         if (live) {
             applyWeatherRules(candidates, libraryByName, categoryOrder, weather, activities);
+        }
+        // 天气追加项同样遵守“已停用的个人必带不带入新清单”
+        if (!disabledUserKeys.isEmpty()) {
+            java.util.Iterator<Candidate> it = candidates.iterator();
+            while (it.hasNext()) {
+                Candidate c = it.next();
+                if (disabledUserKeys.contains(UserItemService.dedupeKey(c.name, c.category))) {
+                    it.remove();
+                    userDisabledSkipped++;
+                }
+            }
         }
 
         // 3. 与现有清单比对，并应用复盘降权
@@ -242,6 +273,7 @@ public class RuleEngineService {
             vo.setExistingQuantity(c.existingQuantity);
             vo.setRecommendScore(BigDecimal.valueOf(c.recommendScore));
             vo.setSource(c.source);
+            vo.setNote(c.note == null ? "" : c.note);
             items.add(vo);
             index++;
             if (c.selected) {
@@ -300,6 +332,10 @@ public class RuleEngineService {
             notes.add("已合并我的必带物品 " + userDefaultCount + " 件，个人设置优先"
                     + (userOverriddenCount > 0 ? "，替代 " + userOverriddenCount + " 条同名同分类的公共规则" : "")
                     + "；停用或关闭「默认带入」后不再自动带入新清单");
+        }
+        if (userDisabledSkipped > 0) {
+            notes.add("「我的必带物品」中有 " + userDisabledSkipped
+                    + " 项处于停用状态，本次未自动带入新清单（历史清单与停用记录仍保留）");
         }
         if (live) {
             notes.add("已结合目的地天气调整衣物与雨具" + (weatherDrivenCount > 0 ? "，其中 " + weatherDrivenCount + " 件由天气触发" : ""));
@@ -399,8 +435,14 @@ public class RuleEngineService {
                           Map<String, Integer> categoryOrder, String name, String fallbackCategory,
                           double fallbackWeight, String reason) {
         Item lib = libraryByName.get(name);
+        String category = lib != null ? lib.getCategoryName() : fallbackCategory;
+        // 天气追加项也要按 name+category 去重，避免与个人必带或公共规则重复出现
+        if (containsKey(candidates, name, category)) {
+            return;
+        }
         Candidate c = new Candidate();
         c.name = name;
+        c.note = "";
         if (lib != null) {
             c.itemId = lib.getId();
             c.category = lib.getCategoryName();
@@ -425,6 +467,17 @@ public class RuleEngineService {
     private boolean containsName(List<Candidate> candidates, String name) {
         for (Candidate c : candidates) {
             if (name.equals(c.name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 按 name(去空格、忽略大小写)+category 判断候选里是否已有同一物品 */
+    private boolean containsKey(List<Candidate> candidates, String name, String category) {
+        String key = UserItemService.dedupeKey(name, category);
+        for (Candidate c : candidates) {
+            if (key.equals(UserItemService.dedupeKey(c.name, c.category))) {
                 return true;
             }
         }
@@ -558,6 +611,7 @@ public class RuleEngineService {
         Double recommendScore;
         boolean weatherDriven;
         String source;
+        String note;
         int historyTotal;
         int historyUnused;
 

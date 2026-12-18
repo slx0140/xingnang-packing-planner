@@ -57,5 +57,7 @@ public class GeneratePreviewVO {
         private Integer existingQuantity;
         private BigDecimal recommendScore;
         private String source;
+        /** 备注：个人必带取“我的必带物品”的备注，其余为空串 */
+        private String note;
     }
 }

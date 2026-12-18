@@ -18,6 +18,7 @@ import com.xingnang.mapper.TripItemMapper;
 import com.xingnang.mapper.TripMapper;
 import com.xingnang.util.WeightUtil;
 import com.xingnang.vo.BatchResultVO;
+import com.xingnang.vo.CategoryWeightVO;
 import com.xingnang.vo.TripItemVO;
 import com.xingnang.vo.TripSummaryVO;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -142,7 +143,8 @@ public class TripItemService {
         Trip trip = guard.requireTrip(item.getTripId(), userId);
         guard.requireEditable(trip);
 
-        if (request.getQuantity() == null && request.getPacked() == null && request.getNote() == null) {
+        if (request.getQuantity() == null && request.getWeight() == null
+                && request.getPacked() == null && request.getNote() == null) {
             return tripItemMapper.selectVOById(itemId);
         }
         TripItem patch = new TripItem();
@@ -152,6 +154,13 @@ public class TripItemService {
                 throw new BizException(400, "数量需在 1 到 99 之间");
             }
             patch.setQuantity(request.getQuantity());
+        }
+        if (request.getWeight() != null) {
+            BigDecimal weight = request.getWeight().setScale(2, RoundingMode.HALF_UP);
+            if (weight.compareTo(new BigDecimal("0.01")) < 0 || weight.compareTo(new BigDecimal("20")) > 0) {
+                throw new BizException(400, "单件重量需在 0.01kg 到 20kg 之间");
+            }
+            patch.setWeight(weight);
         }
         if (request.getPacked() != null) {
             patch.setPacked(request.getPacked() ? 1 : 0);
@@ -249,7 +258,8 @@ public class TripItemService {
                 entity.setWeight(weight);
                 entity.setPacked(0);
                 entity.setSource(source);
-                entity.setUsedFlag(1);
+                // 批量保存按约定写入 packed=0、used_flag=0；行程结束进入复盘时统一重置为全部已使用
+                entity.setUsedFlag(0);
                 entity.setNote(note);
                 tripItemMapper.insert(entity);
                 created++;
@@ -379,8 +389,40 @@ public class TripItemService {
         summary.setOverweightAmount(overweight ? overAmount : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
         summary.setWeightPercent(weightPercent);
         summary.setProgress(progress);
-        summary.setUnusedCount(summary.getUnusedCount() == null ? 0 : summary.getUnusedCount());
-        summary.setUnusedWeight(WeightUtil.scale2(summary.getUnusedWeight()));
+
+        // 分类重量列表：后端统一按 weight × quantity 汇总，前端只展示
+        List<CategoryWeightVO> categoryWeights = tripItemMapper.selectCategoryWeights(trip.getId());
+        String heaviestCategory = null;
+        BigDecimal heaviestWeight = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal heaviestPercent = BigDecimal.ZERO.setScale(1, RoundingMode.HALF_UP);
+        for (int i = 0; i < categoryWeights.size(); i++) {
+            CategoryWeightVO cw = categoryWeights.get(i);
+            BigDecimal weight = WeightUtil.scale2(cw.getWeight());
+            cw.setWeight(weight);
+            cw.setItemCount(cw.getItemCount() == null ? 0 : cw.getItemCount());
+            cw.setQuantity(cw.getQuantity() == null ? 0 : cw.getQuantity());
+            BigDecimal percent = BigDecimal.ZERO.setScale(1, RoundingMode.HALF_UP);
+            if (totalWeight.compareTo(BigDecimal.ZERO) > 0) {
+                percent = weight.multiply(BigDecimal.valueOf(100)).divide(totalWeight, 1, RoundingMode.HALF_UP);
+            }
+            cw.setPercent(percent);
+            boolean heaviest = i == 0 && weight.compareTo(BigDecimal.ZERO) > 0;
+            cw.setHeaviest(heaviest);
+            if (heaviest) {
+                heaviestCategory = cw.getCategory();
+                heaviestWeight = weight;
+                heaviestPercent = percent;
+            }
+        }
+        summary.setCategoryWeights(categoryWeights);
+        summary.setHeaviestCategory(heaviestCategory);
+        summary.setHeaviestCategoryWeight(heaviestWeight);
+        summary.setHeaviestCategoryPercent(heaviestPercent);
+
+        boolean completed = "COMPLETED".equals(trip.getStatus());
+        summary.setUnusedCount(completed && summary.getUnusedCount() != null ? summary.getUnusedCount() : 0);
+        summary.setUnusedWeight(completed ? WeightUtil.scale2(summary.getUnusedWeight())
+                : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
         return summary;
     }
 

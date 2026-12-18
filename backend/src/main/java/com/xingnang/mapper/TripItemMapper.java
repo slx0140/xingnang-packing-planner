@@ -38,6 +38,8 @@ public interface TripItemMapper {
 
     TripSummaryVO selectSummary(@Param("tripId") Long tripId);
 
+    List<com.xingnang.vo.CategoryWeightVO> selectCategoryWeights(@Param("tripId") Long tripId);
+
     List<String> selectEssentialUnpackedNames(@Param("tripId") Long tripId);
 
     List<Map<String, Object>> selectCompletedHistory(@Param("userId") Long userId);
