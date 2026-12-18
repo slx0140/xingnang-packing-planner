@@ -1,0 +1,250 @@
+# 行囊清单 —— 旅行行李规划与打包系统
+
+> **基本信息与开发模式申报**
+>
+> | 项目 | 内容 |
+> | --- | --- |
+> | 姓名 | 【待填写】 |
+> | 学号 | 【待填写】 |
+> | 作品名称 | 行囊清单——旅行行李规划与打包系统 |
+> | 申报轨道 | 轨道 B（AI 辅助开发） |
+> | Git 仓库地址 | 【待填写：推送后在此填入公开仓库链接】 |
+>
+> 本文档为提交材料中的“代码说明文档”（README 形式），依次包含：基本信息与开发模式申报、系统概述与创意亮点、技术架构与目录结构、核心代码与设计说明、环境配置与运行指南、功能截图六部分；更细的接口、数据库与测试记录见文末 `docs/` 目录。
+
+面向个人旅行者的行李规划工具：出发前按规则生成清单、边装边勾选并实时看重量、旅行结束后复盘哪些东西白带了，下一次同类行程自动少推荐这些“用不上”的物品。
+
+系统不是聊天窗口，也不是宣传型首页。打开后就三件事：**这次带什么、装到哪了、上次哪些没用上**。
+
+- 技术栈：Spring Boot 2.7.18（Java 8）+ MyBatis（XML Mapper）+ MySQL 8.0 + JWT；Vue 3 + Vite 6 + vue-router 4 + axios，纯手写 CSS 与 lucide 矢量图标
+- 交付内容：完整前后端源码、可初始化数据库的 SQL 脚本（含演示数据）、一键构建脚本、接口文档、数据库设计说明、结课报告、测试报告
+
+## 界面预览
+
+| 工作台 | 清单工作台 |
+| --- | --- |
+| ![工作台](docs/screenshots/02-dashboard.png) | ![清单工作台](docs/screenshots/05-workspace.png) |
+| **清单生成预览** | **复盘** |
+| ![清单生成预览](docs/screenshots/06-generate-preview.png) | ![复盘](docs/screenshots/09-review.png) |
+
+> 截图均为项目真实运行画面，更多见 [`docs/screenshots/`](docs/screenshots/)。
+
+---
+
+## 一、快速开始
+
+### 1. 环境要求
+
+| 组件 | 版本（开发环境实测） |
+| --- | --- |
+| JDK | 1.8.0_514（Java 8） |
+| Maven | 3.9.16 |
+| MySQL | 8.0.46 |
+| Node.js / npm | 22.23.4 / 10.9.9 |
+
+### 2. 初始化数据库
+
+确认本机 MySQL 已启动。脚本与后端默认连接 `127.0.0.1:3306`、`root / 123456`（本地演示默认值，可用环境变量覆盖，见下文“配置项与环境变量”）。
+
+```bash
+mysql -h127.0.0.1 -P3306 -uroot -p123456 --default-character-set=utf8mb4 < sql/init.sql
+```
+
+脚本会重建 `xingnang` 库与 7 张表，并写入演示数据（2 个账号、10 个分类、49 件公共物品、3 段演示旅行、2 个模板），末尾输出各表条数用于自检。
+
+> 重复执行脚本即可把数据恢复为初始演示状态。
+
+### 3. 构建并启动后端
+
+仓库不含构建产物（`backend/target`、`frontend/dist`、`backend/src/main/resources/static` 均已忽略），克隆后先执行一次构建：
+
+```bash
+# 一键构建：前端打包 -> 复制到 backend/src/main/resources/static -> 打包后端 jar
+bash scripts/build.sh
+# Windows PowerShell： .\scripts\build.ps1
+```
+
+然后启动：
+
+```bash
+java -jar backend/target/xingnang-backend-1.0.0.jar
+# 或：cd backend && mvn spring-boot:run（同样需要先完成上一步，否则没有前端页面）
+```
+
+启动后监听 `http://127.0.0.1:8080`，**直接访问 http://127.0.0.1:8080 即可使用完整系统**（`SpaController` 会把 `/login`、`/dashboard`、`/trips/{id}` 等前端路由转发到 `index.html`）。
+
+### 4. 前端热更新开发（可选）
+
+```bash
+cd frontend
+npm install            # 如网络较慢可加 --registry=https://registry.npmmirror.com
+npm run dev            # http://localhost:5173 ，/api 由 Vite 代理到 127.0.0.1:8080（需后端已启动）
+```
+
+修改前端后重新构建并同步到后端，执行 `bash scripts/build.sh`（或 `.\scripts\build.ps1`）即可，等价于：
+
+```bash
+cd frontend && npm run build
+cp -r dist/. ../backend/src/main/resources/static/
+cd ../backend && mvn -q -DskipTests package
+```
+
+### 5. 演示账号
+
+| 角色 | 用户名 | 密码 | 说明 |
+| --- | --- | --- | --- |
+| 普通用户 | `demo` | `123456` | 林晓。已有 3 段演示旅行：「三亚看海 5 日」打包中、「西安 4 日城市漫游」规划中（空清单，用来演示生成预览）、「成都 4 日慢慢逛」已完成（已标 2 件未使用物品，用来演示复盘与降权） |
+| 管理员 | `admin` | `123456` | 周屿。没有个人旅行，可维护公共物品库和公共模板；**不能查看或修改其他用户的旅行** |
+
+登录页提供“点击即可填入”的演示账号卡片。
+
+### 6. 配置项与环境变量
+
+`backend/src/main/resources/application.yml` 中的连接信息与密钥均支持环境变量覆盖（未设置时使用本地演示默认值，便于直接运行）：
+
+| 环境变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `SERVER_PORT` | `8080` | 后端监听端口 |
+| `DB_URL` | `jdbc:mysql://127.0.0.1:3306/xingnang?...` | 数据库连接串（库名可改） |
+| `DB_USERNAME` | `root` | 数据库用户名 |
+| `DB_PASSWORD` | `123456` | 数据库密码 |
+| `APP_JWT_SECRET` | 演示用默认密钥 | JWT 签名密钥，**正式部署务必改成自己的长随机串** |
+| `APP_WEATHER_ENABLED` | `true` | 是否启用 Open-Meteo 实时天气；设为 `false` 时直接走季节规则降级 |
+
+```bash
+# 示例：使用自己的数据库密码启动
+DB_PASSWORD=your_password APP_JWT_SECRET=your_long_random_secret \
+  java -jar backend/target/xingnang-backend-1.0.0.jar
+```
+
+> 数据库初始化脚本 `sql/init.sql` 里的演示密码（`123456`）与 BCrypt 哈希仅用于本地演示，请勿复用到真实环境。
+
+---
+
+## 二、推荐演示路线（约 6 分钟）
+
+1. **登录 `demo`** → 工作台：三亚旅行卡片（距出发 5 天、打包 11/24、6.03kg / 8kg、3 件必需品未打包）、需要留意提醒、最近模板。
+2. **打开「三亚看海 5 日」** → 清单工作台：左侧按分类 / 打包状态 / 必需品筛选，右侧勾选打包、调数量、改备注、删物品；顶部进度、重量、必需品未打包名单全部来自后端聚合接口。
+3. **点「生成清单」** → 弹出“清单生成预览”：先展示是否取到实时天气（取不到会明确写“未获取到天气，已按季节规则生成”），再列规则依据、被复盘降权的物品和原因；此时**不满意的可以取消勾选或改数量**，点“确认加入清单”才真正写入。
+4. **打开「西安 4 日城市漫游」→「生成清单」**：冬季城市观光，天气可用时按温度追加保暖衣物；因为上次「成都 4 日慢慢逛」中“相机”“晴雨伞”被标为未使用，这次它们被标注“已降权”并默认不勾选，原因里写明“过去 1 次同类行程中 1 次未使用，已降低推荐权重”。
+5. **添加物品**：从公共物品库选择已有物品，重复添加时提示“已存在，是否合并数量”；切到“自定义物品”时必须填写单件重量，否则不能提交。
+6. **底部「保存为模板」** → 下次在新建旅行时可以直接套用，或在工作台点「套用模板」。
+7. **「结束旅行，去复盘」** → 清单锁定，进入复盘页逐项点“未使用”（即时保存）；点“重新开启打包”可恢复编辑并保留复盘标记。
+8. **退出后登录 `admin`** → 物品库可新增 / 编辑 / 删除公共物品（被清单或模板引用的物品不允许删除）；模板与历史里可把模板设为公共；直接访问 `/trips/1` 会被拒绝并提示“无权访问该旅行”。
+
+---
+
+## 三、功能清单
+
+| 模块 | 已实现能力 |
+| --- | --- |
+| 登录与鉴权 | 账号密码登录、BCrypt 校验、JWT（HS256）无状态鉴权、拦截器校验、401 自动跳登录并带 `redirect`、侧栏退出登录 |
+| 工作台 | 规划中 / 打包中 / 已完成计数、进行中旅行（打包优先）、接下来出发、未打包必需品提醒、最近模板 —— 全部来自 `GET /api/dashboard` |
+| 旅行管理 | 列表（状态 Tab、关键词搜索、分页、按打包优先排序）、新建、编辑、删除；表单校验（名称、目的地、日期顺序、天数 ≤ 30、活动 1~6 个、预算 0.5~50kg） |
+| 清单生成（规则） | 按天数、季节（出发至返程覆盖的月份推导）、交通方式、活动标签匹配公共物品库；必需品始终纳入；输出的是**预览**，确认后才批量写入 |
+| 天气驱动 | 可选调用 Open-Meteo 免费接口（无需 Key）：按温度加保暖外套 / 保暖内衣，按降雨加雨伞（登山为雨衣），按高温加遮阳帽 / 防晒霜，并抑制明显不合时宜的冬季保暖推荐；无网络、超出预报期、目的地无法解析时自动降级为季节规则，页面明确提示，不编造天气 |
+| 复盘降权 | 旅行完成并标记未使用后，下次同活动标签（有交集）的行程生成时，对非必需品按未使用比例降低推荐权重、默认不勾选、排序靠后并写明原因；证件、药品等必需品永不降权 |
+| 清单工作台 | 增删改物品、数量步进 / 输入、备注行内编辑、勾选打包、按分类 / 未打包 / 已打包 / 必需品 / 关键词筛选、来源统计（规则 / 手动 / 模板）、实时打包进度、总重与预算、超重提醒、未打包必需品名单、重量按“单件 × 数量”展示 |
+| 物品库 | 全部用户可浏览、搜索、按分类 / 类型 / 季节 / 活动筛选、分页；管理员可新增、编辑、删除（含标签规范化与引用保护）；普通用户只读 |
+| 模板与历史 | 从清单保存模板（可设公共仅管理员有效）、套用模板到旅行（自动合并已有物品）、查看模板明细、编辑名称 / 公共属性、删除；历史行程列表可跳转复盘或工作台 |
+| 体验细节 | 全局 Toast、确认弹窗、骨架屏 / 按钮 Loading、空状态、表单校验、403 / 404 / 409 友好提示、窄屏自适应（≤ 980px 抽屉侧栏） |
+
+---
+
+## 四、目录结构
+
+```
+.
+├── README.md                     ← 本文件
+├── .gitignore / .gitattributes / .editorconfig
+├── scripts/
+│   ├── build.sh                  ← 一键构建（Git Bash / WSL / macOS / Linux）
+│   └── build.ps1                 ← 一键构建（Windows PowerShell）
+├── sql/
+│   └── init.sql                  ← 建库建表 + 索引 + 外键 + 演示数据 + 条数自检
+├── backend/
+│   ├── pom.xml
+│   └── src/main/
+│       ├── java/com/xingnang/
+│       │   ├── common/           ← Result、PageResult、LoginUser、UserContext(ThreadLocal)
+│       │   ├── config/           ← WebMvcConfig(拦截器 + CORS)、PasswordConfig(BCrypt)
+│       │   ├── controller/       ← Auth / Trip / TripItem / Item / Category / Template / Dashboard / Spa
+│       │   ├── dto/              ← 入参对象（Validation 注解）
+│       │   ├── entity/           ← 7 张表对应实体
+│       │   ├── exception/        ← BizException、GlobalExceptionHandler
+│       │   ├── interceptor/      ← JwtInterceptor
+│       │   ├── mapper/           ← MyBatis Mapper 接口
+│       │   ├── service/          ← Auth / Trip / TripItem / Item / Template / RuleEngine / Weather / TripGuard
+│       │   ├── util/             ← JwtUtil、TagUtil、WeightUtil
+│       │   └── vo/               ← 出参对象（TripVO、GeneratePreviewVO 等）
+│       └── resources/
+│           ├── application.yml   ← 端口、数据库、JWT、天气（均支持环境变量覆盖）
+│           ├── mapper/*.xml      ← MyBatis XML
+│           └── static/           ← 前端构建产物（由构建脚本生成，不提交仓库）
+├── frontend/
+│   ├── package.json / package-lock.json / vite.config.js / index.html
+│   ├── public/favicon.svg
+│   └── src/
+│       ├── api/                  ← axios 实例与各模块接口
+│       ├── assets/main.css       ← 设计令牌与全局样式
+│       ├── components/           ← 布局、弹窗、各业务 Modal
+│       ├── router/               ← 路由与守卫
+│       ├── store/                ← auth / toast / confirm
+│       ├── utils/format.js       ← 常量与日期、重量、状态格式化
+│       ├── views/                ← 9 个页面
+│       ├── App.vue / main.js
+├── docs/
+│   ├── 01-接口文档.md
+│   ├── 02-数据库设计.md
+│   ├── 03-结课报告.md
+│   ├── 04-测试报告.md
+│   └── screenshots/              ← 真实运行截图
+└── .workbuddy/                   ← 本地助手工作记录（已忽略，不提交）
+```
+
+---
+
+## 五、关键设计说明（答辩速查）
+
+- **权限校验在业务层统一收口**：所有涉及旅行的接口先经过 `TripGuard.requireTrip(tripId, currentUserId)` 校验归属（不存在 404、非本人 403），清单项再经 `requireItem` 反查所属旅行；**管理员也不能看别人的旅行**。这是答辩最常抽的点，`docs/04-测试报告.md` 中有对应实测记录。
+- **总重量口径**：`trip_item.weight` 存的是**单件重量**，总重 = `SUM(weight * quantity)`，由 `GET /api/trips/{id}/summary` 聚合返回，前端不做统计口径的二次计算（仅预览弹窗里对“本次新增后的预计总重”做加法展示）。自定义物品强制填写重量。
+- **生成的是预览不是结果**：`POST /api/trips/{id}/generate-items` 不写库，返回 `GeneratePreviewVO`（含每项建议、原因、是否降权、是否清单中已有、合计与预计超重）；用户确认后由 `POST /api/trips/{id}/items/batch` 一次性写入并自动合并已有项。
+- **状态机**：创建为 `PLANNING` → 首次勾选打包自动变为 `PACKING` → 点击结束变为 `COMPLETED` 并把 `used_flag` 重置为 1（默认都用了）→ `COMPLETED` 状态清单锁定，可“重新开启打包”回到 `PACKING`（保留已标记的复盘结果）。
+- **复盘降权口径**：统计当前用户**已完成**行程中与本次活动标签有交集的记录，按 `item_id`（自定义物品按 `名称 + 分类`）汇总未使用次数，`未使用占比 ≥ 0.5` 才降权，权重 `clamp(1 − 0.5 × 未使用占比 − 0.1 × (未使用次数 − 1), 0.2, 0.9)`；必需品不参与。重新开启打包中的行程暂不计入历史，再次结束会重置复盘标记。
+- **界面“去 AI 味”**：浅灰底 + 深青单主色、无渐变光晕与毛玻璃、无英文眉标与胶囊、无 Emoji 与宣传式首页、无写死统计；登录后直达工作台。已按课程规范 7 类通病逐项复核（见结课报告 6.2 节与测试报告第 8 节）。
+- **异常与响应**：统一 `Result<T>{code, message, data}`，`code = 0` 成功，非 0 与 HTTP 状态码一致；重复添加（409）时 `data` 携带已存在项，前端据此弹“合并数量”确认后带 `merge: true` 重试。
+
+更完整的内容见：
+
+- [docs/01-接口文档.md](docs/01-接口文档.md)
+- [docs/02-数据库设计.md](docs/02-数据库设计.md)
+- [docs/03-结课报告.md](docs/03-结课报告.md)
+- [docs/04-测试报告.md](docs/04-测试报告.md)
+
+---
+
+## 六、已知边界
+
+- 天气来自 Open-Meteo 公开接口，只覆盖未来约 15 天且需要能访问外网；演示环境断网或日期超出范围时会看到降级提示，这是预期行为。
+- 重量为按清单估算，页面已提示“是否超重以实际称重为准”；不包含行李箱自重，也不区分托运 / 随身额度。
+- 未实现多人共享清单与自然语言解析（需求中列为 P2、可选）。
+- `trip.weather_text / weather_temp` 仅缓存最近一次成功获取的天气，目的地或日期变化后会清空并在下次生成时重新获取。
+
+---
+
+## 七、上传到 GitHub
+
+仓库已在本地按开发阶段完成 9 次提交（分支 `main`），构建产物、依赖、日志、`.workbuddy/` 均已通过 `.gitignore` 排除。推送到远程后，请把仓库链接补填到本文档开头的“基本信息与开发模式申报”：
+
+```bash
+# 在 GitHub / Gitee 新建空仓库（不要勾选 README / .gitignore / License），然后：
+git remote add origin https://github.com/<你的用户名>/<仓库名>.git
+git branch -M main
+git push -u origin main
+```
+
+- 建议仓库名：`xingnang-packing-planner`
+- 建议简介（About）：`行囊清单——旅行行李规划与打包系统（Spring Boot + MyBatis + MySQL + Vue 3 + Vite，课程结课项目）`
+- 建议 Topics：`spring-boot` `mybatis` `mysql` `vue3` `vite` `jwt` `travel` `packing-list` `course-project`
+- 如需公开，许可证可在 GitHub 仓库页 Add License 选择（课程项目常用 MIT）；演示账号与默认数据库密码仅为本地演示用。
+- 克隆后运行见[一、快速开始](#一快速开始)；推荐按“环境要求 → 初始化数据库 → 一键构建 → 启动后端”的顺序操作。
