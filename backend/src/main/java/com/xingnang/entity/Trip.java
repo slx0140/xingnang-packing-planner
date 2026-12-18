@@ -16,6 +16,7 @@ public class Trip {
     private LocalDate endDate;
     private String transport;
     private String activities;
+    private String destinationType;
     private BigDecimal budgetWeight;
     private String status;
     private String weatherText;

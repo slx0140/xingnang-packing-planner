@@ -12,6 +12,7 @@ import com.xingnang.mapper.UserItemMapper;
 import com.xingnang.util.TagUtil;
 import com.xingnang.util.WeightUtil;
 import com.xingnang.vo.GeneratePreviewVO;
+import com.xingnang.vo.ItemDependencyVO;
 import com.xingnang.vo.TripItemVO;
 import com.xingnang.vo.WeatherVO;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,6 +21,7 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -41,6 +43,8 @@ public class RuleEngineService {
 
     private static final Set<String> WEATHER_SENSITIVE = new HashSet<String>(
             Arrays.asList("保暖外套", "保暖内衣"));
+    /** 套装依赖最大展开深度（根物品本身为 0 层，最多再展开 5 层） */
+    private static final int MAX_DEPENDENCY_DEPTH = 5;
 
     @Autowired
     private ItemMapper itemMapper;
@@ -56,6 +60,12 @@ public class RuleEngineService {
 
     @Autowired
     private WeatherService weatherService;
+
+    @Autowired
+    private DependencyService dependencyService;
+
+    @Autowired
+    private OmissionService omissionService;
 
     public GeneratePreviewVO generate(Trip trip, Long userId) {
         if (trip.getStartDate() == null || trip.getEndDate() == null) {
@@ -206,6 +216,9 @@ public class RuleEngineService {
             }
         }
 
+        // 2.5 套装依赖：在 USER_DEFAULT + RULE（含天气调整）去重完成后，递归展开 enabled 的依赖
+        expandDependencies(candidates, trip, activities);
+
         // 3. 与现有清单比对，并应用复盘降权
         for (Candidate c : candidates) {
             TripItemVO existing = c.itemId != null
@@ -215,7 +228,7 @@ public class RuleEngineService {
                 c.exists = true;
                 c.existingQuantity = existing.getQuantity();
             }
-            if (!c.essential) {
+            if (!c.essential && !"DEPENDENCY".equals(c.source)) {
                 HistoryStat stat = history.get(historyKey(c.itemId, c.name, c.category));
                 if (stat != null && stat.unused > 0) {
                     double total = stat.used + stat.unused;
@@ -233,8 +246,14 @@ public class RuleEngineService {
             if (c.recommendScore == null) {
                 c.recommendScore = 1.0;
             }
-            // 已存在或已降权的物品默认不勾选；必需品不降权
-            c.selected = !c.exists && !c.downweighted;
+            // 已存在或已降权的物品默认不勾选；必需品与套装依赖不参与降权
+            // 套装依赖默认勾选状态跟随父物品：父物品被降权不勾选时，依赖项也不默认勾选
+            if ("DEPENDENCY".equals(c.source)) {
+                boolean parentOn = c.parentRef == null || c.parentRef.selected;
+                c.selected = parentOn && !c.exists;
+            } else {
+                c.selected = !c.exists && !c.downweighted;
+            }
         }
 
         Collections.sort(candidates, new Comparator<Candidate>() {
@@ -259,6 +278,7 @@ public class RuleEngineService {
         int downweightedCount = 0;
         int existsCount = 0;
         int weatherDrivenCount = 0;
+        int dependencyCount = 0;
         BigDecimal selectedWeight = BigDecimal.ZERO;
         int index = 0;
         for (Candidate c : candidates) {
@@ -278,8 +298,13 @@ public class RuleEngineService {
             vo.setRecommendScore(BigDecimal.valueOf(c.recommendScore));
             vo.setSource(c.source);
             vo.setNote(c.note == null ? "" : c.note);
+            vo.setParentItemId(c.parentItemId);
+            vo.setParentName(c.parentName == null ? "" : c.parentName);
             items.add(vo);
             index++;
+            if ("DEPENDENCY".equals(c.source)) {
+                dependencyCount++;
+            }
             if (c.selected) {
                 selectedCount++;
                 selectedWeight = selectedWeight.add(WeightUtil.multiply(c.weight, c.quantity));
@@ -298,6 +323,16 @@ public class RuleEngineService {
             }
         }
         selectedWeight = WeightUtil.scale2(selectedWeight);
+
+        // 2.6 高风险遗漏检测：以“已勾选的预览项 + 清单已有项”为已带集合，命中规则但未带时只提示
+        Set<String> hasKeys = new HashSet<String>(existingByName.keySet());
+        for (GeneratePreviewVO.PreviewItemVO vo : items) {
+            if (Boolean.TRUE.equals(vo.getSelected())) {
+                hasKeys.add(UserItemService.dedupeKey(vo.getName(), vo.getCategory()));
+            }
+        }
+        List<GeneratePreviewVO.RiskItemVO> riskItems = omissionService.evaluate(trip, days, activities, hasKeys);
+
         BigDecimal budget = WeightUtil.scale2(trip.getBudgetWeight());
         BigDecimal projectedWeight = WeightUtil.scale2(existingWeight.add(selectedWeight));
 
@@ -320,6 +355,9 @@ public class RuleEngineService {
         preview.setExistsCount(existsCount);
         preview.setUserDefaultCount(userDefaultCount);
         preview.setUserOverriddenCount(userOverriddenCount);
+        preview.setDependencyCount(dependencyCount);
+        preview.setRiskItems(riskItems);
+        preview.setRiskCount(riskItems.size());
         preview.setWeatherSource(weather.getSource());
         preview.setWeatherMessage(weather.getMessage());
         preview.setWeatherText(live ? weather.getText() : null);
@@ -341,6 +379,13 @@ public class RuleEngineService {
             notes.add("「我的必带物品」中有 " + userDisabledSkipped
                     + " 项处于停用状态，本次未自动带入新清单（历史清单与停用记录仍保留）");
         }
+        if (dependencyCount > 0) {
+            notes.add("已按套装依赖带入 " + dependencyCount + " 项：由主物品的依赖配置递归展开（同名同分类不重复），"
+                    + "可单独取消或移除；取消主物品不会强制删除依赖项");
+        }
+        if (!riskItems.isEmpty()) {
+            notes.add("检测到 " + riskItems.size() + " 条高风险遗漏（仅提示，未自动加入清单）：可在预览上方查看原因并一键补充");
+        }
         if (live) {
             notes.add("已结合目的地天气调整衣物与雨具" + (weatherDrivenCount > 0 ? "，其中 " + weatherDrivenCount + " 件由天气触发" : ""));
         } else {
@@ -355,6 +400,95 @@ public class RuleEngineService {
         }
         preview.setRuleNotes(notes);
         return preview;
+    }
+
+    /**
+     * 套装依赖递归展开：
+     * - 只取 enabled=1 且 condition_tag 为空或命中当前旅行活动/交通的依赖
+     * - 最大深度 MAX_DEPENDENCY_DEPTH，expanded 集合防环（同一 name+category 只展开一次）
+     * - 去重键统一为 name.trim().toLowerCase() + "|" + category（UserItemService.dedupeKey）
+     * - 已存在（预览候选或清单已有）不重复加入，只补充 note；新项取依赖配置数量与公共物品默认重量
+     */
+    private void expandDependencies(List<Candidate> candidates, Trip trip, List<String> activities) {
+        if (candidates.isEmpty()) {
+            return;
+        }
+        Map<String, Candidate> byKey = new HashMap<String, Candidate>();
+        for (Candidate c : candidates) {
+            byKey.put(nameKey(c.name, c.category), c);
+        }
+        ArrayDeque<Candidate> queue = new ArrayDeque<Candidate>();
+        Set<String> queued = new HashSet<String>();
+        for (Candidate c : candidates) {
+            if (c.itemId == null) {
+                continue;
+            }
+            String key = nameKey(c.name, c.category);
+            if (queued.add(key)) {
+                c.depth = 0;
+                queue.add(c);
+            }
+        }
+        Set<String> expanded = new HashSet<String>();
+        while (!queue.isEmpty()) {
+            Candidate parent = queue.poll();
+            String parentKey = nameKey(parent.name, parent.category);
+            if (!expanded.add(parentKey) || parent.depth >= MAX_DEPENDENCY_DEPTH || parent.itemId == null) {
+                continue;
+            }
+            List<ItemDependencyVO> deps = dependencyService.enabledDependencies(parent.itemId);
+            for (ItemDependencyVO dep : deps) {
+                if (!DependencyService.conditionMatches(dep.getConditionTag(), trip, activities)) {
+                    continue;
+                }
+                String depName = dep.getDependItemName() == null ? "" : dep.getDependItemName().trim();
+                String depCategory = dep.getDependCategory() == null ? "" : dep.getDependCategory().trim();
+                if (depName.isEmpty() || depCategory.isEmpty()) {
+                    continue;
+                }
+                String refText = "「" + parent.name + "」";
+                String key = nameKey(depName, depCategory);
+                Candidate existing = byKey.get(key);
+                if (existing != null) {
+                    appendDependencyNote(existing, refText);
+                    continue;
+                }
+                Candidate c = new Candidate();
+                c.itemId = dep.getDependItemId();
+                c.name = depName;
+                c.category = depCategory;
+                c.categorySort = dep.getDependCategorySort() == null ? 99 : dep.getDependCategorySort();
+                int qty = dep.getQuantity() == null ? 1 : dep.getQuantity();
+                c.quantity = Math.max(1, Math.min(99, qty));
+                c.weight = WeightUtil.scale2(dep.getDependWeight());
+                c.essential = Boolean.TRUE.equals(dep.getDependEssential());
+                c.parentItemId = parent.itemId;
+                c.parentName = parent.name;
+                c.parentRef = parent;
+                c.depth = parent.depth + 1;
+                c.reason = "随「" + parent.name + "」的套装依赖带入，可按需取消或移除";
+                c.source = "DEPENDENCY";
+                c.note = refText + "套装带入";
+                c.selected = true;
+                candidates.add(c);
+                byKey.put(key, c);
+                if (c.depth < MAX_DEPENDENCY_DEPTH && queued.add(key)) {
+                    queue.add(c);
+                }
+            }
+        }
+    }
+
+    /** 依赖项已存在于预览或清单时，不重复加入，只补充来源说明 */
+    private void appendDependencyNote(Candidate c, String refText) {
+        if (c.note == null) {
+            c.note = "";
+        }
+        if (c.note.contains(refText + "套装依赖")) {
+            return;
+        }
+        String addition = refText + "套装依赖已带入，不重复加入";
+        c.note = c.note.isEmpty() ? addition : c.note + "；" + addition;
     }
 
     private int quantityFor(String name, int days) {
@@ -616,6 +750,10 @@ public class RuleEngineService {
         boolean weatherDriven;
         String source;
         String note;
+        Long parentItemId;
+        String parentName;
+        Candidate parentRef;
+        int depth;
         int historyTotal;
         int historyUnused;
 

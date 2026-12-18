@@ -18,6 +18,8 @@ public class TripVO {
     private Integer days;
     private String transport;
     private List<String> activities;
+    /** 目的地类型（可选）：海滨 / 城市 / 山地 / 雪原，空串为未标注 */
+    private String destinationType;
     private BigDecimal budgetWeight;
     private String status;
     private String weatherText;

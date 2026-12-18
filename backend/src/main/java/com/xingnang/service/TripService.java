@@ -40,6 +40,8 @@ public class TripService {
 
     private static final Set<String> VALID_STATUS = new HashSet<String>(
             Arrays.asList("PLANNING", "PACKING", "COMPLETED"));
+    private static final Set<String> VALID_DESTINATION_TYPES = new HashSet<String>(
+            Arrays.asList("", "海滨", "城市", "山地", "雪原"));
 
     @Autowired
     private TripMapper tripMapper;
@@ -143,6 +145,7 @@ public class TripService {
         copy.setDestination(source.getDestination());
         copy.setTransport(source.getTransport());
         copy.setActivities(source.getActivities());
+        copy.setDestinationType(source.getDestinationType() == null ? "" : source.getDestinationType());
         copy.setBudgetWeight(source.getBudgetWeight());
         copy.setStatus("PLANNING");
         copy.setStartDate(null);
@@ -165,6 +168,13 @@ public class TripService {
             String sourceType = old.getSource() == null || old.getSource().trim().isEmpty()
                     ? "MANUAL" : old.getSource().trim().toUpperCase();
             item.setSource(sourceType);
+            if ("DEPENDENCY".equals(sourceType)) {
+                item.setParentItemId(old.getParentItemId());
+                item.setParentName(old.getParentName() == null ? "" : old.getParentName());
+            } else {
+                item.setParentItemId(null);
+                item.setParentName("");
+            }
             item.setUsedFlag(0);
             item.setNote(old.getNote() == null ? "" : old.getNote());
             tripItemMapper.insert(item);
@@ -313,6 +323,7 @@ public class TripService {
         vo.setDays(daysOf(trip));
         vo.setTransport(trip.getTransport());
         vo.setActivities(TagUtil.split(trip.getActivities()));
+        vo.setDestinationType(trip.getDestinationType() == null ? "" : trip.getDestinationType());
         vo.setBudgetWeight(WeightUtil.scale2(trip.getBudgetWeight()));
         vo.setStatus(trip.getStatus());
         vo.setWeatherText(trip.getWeatherText());
@@ -368,6 +379,10 @@ public class TripService {
         if (request.getActivities() == null || normalizeActivities(request.getActivities()).isEmpty()) {
             throw new BizException(400, "请至少选择一项行程活动");
         }
+        String destinationType = request.getDestinationType() == null ? "" : request.getDestinationType().trim();
+        if (!VALID_DESTINATION_TYPES.contains(destinationType)) {
+            throw new BizException(400, "不支持的目的地类型");
+        }
     }
 
     private void applyRequest(Trip trip, TripRequest request) {
@@ -377,6 +392,7 @@ public class TripService {
         trip.setEndDate(request.getEndDate());
         trip.setTransport(request.getTransport().trim());
         trip.setActivities(TagUtil.join(normalizeActivities(request.getActivities())));
+        trip.setDestinationType(request.getDestinationType() == null ? "" : request.getDestinationType().trim());
         BigDecimal budget = request.getBudgetWeight() == null ? BigDecimal.valueOf(8)
                 : request.getBudgetWeight().setScale(2, RoundingMode.HALF_UP);
         trip.setBudgetWeight(budget);

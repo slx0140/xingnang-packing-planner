@@ -16,6 +16,8 @@ public class TripItem {
     private BigDecimal weight;
     private Integer packed;
     private String source;
+    private Long parentItemId;
+    private String parentName;
     private Integer usedFlag;
     private String note;
     private LocalDateTime createdAt;

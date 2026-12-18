@@ -131,6 +131,8 @@ public class TripItemService {
         entity.setWeight(weight);
         entity.setPacked(0);
         entity.setSource("MANUAL");
+        entity.setParentItemId(null);
+        entity.setParentName("");
         entity.setUsedFlag(1);
         entity.setNote(note);
         tripItemMapper.insert(entity);
@@ -258,6 +260,14 @@ public class TripItemService {
                 entity.setWeight(weight);
                 entity.setPacked(0);
                 entity.setSource(source);
+                if ("DEPENDENCY".equals(source)) {
+                    entity.setParentItemId(req.getParentItemId());
+                    String parentName = req.getParentName() == null ? "" : req.getParentName().trim();
+                    entity.setParentName(parentName.length() > 60 ? parentName.substring(0, 60) : parentName);
+                } else {
+                    entity.setParentItemId(null);
+                    entity.setParentName("");
+                }
                 // 批量保存按约定写入 packed=0、used_flag=0；行程结束进入复盘时统一重置为全部已使用
                 entity.setUsedFlag(0);
                 entity.setNote(note);
@@ -317,6 +327,8 @@ public class TripItemService {
                 entity.setWeight(tplItem.getWeight());
                 entity.setPacked(0);
                 entity.setSource("TEMPLATE");
+                entity.setParentItemId(null);
+                entity.setParentName("");
                 // 与批量保存 / 复制旅行统一：新加入清单项 used_flag=0，行程结束进入复盘时统一重置
                 entity.setUsedFlag(0);
                 entity.setNote("");
@@ -450,7 +462,7 @@ public class TripItemService {
         }
         String value = source.trim().toUpperCase();
         if ("RULE".equals(value) || "TEMPLATE".equals(value) || "MANUAL".equals(value)
-                || "USER_DEFAULT".equals(value)) {
+                || "USER_DEFAULT".equals(value) || "DEPENDENCY".equals(value) || "OMISSION".equals(value)) {
             return value;
         }
         return "RULE";

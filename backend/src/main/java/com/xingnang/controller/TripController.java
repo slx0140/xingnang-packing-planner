@@ -3,15 +3,19 @@ package com.xingnang.controller;
 import com.xingnang.common.PageResult;
 import com.xingnang.common.Result;
 import com.xingnang.common.UserContext;
+import com.xingnang.dto.ApplyOmissionRequest;
+import com.xingnang.dto.OmissionCheckRequest;
 import com.xingnang.dto.PreviewBatchRequest;
 import com.xingnang.dto.SaveTemplateRequest;
 import com.xingnang.dto.TripItemAddRequest;
 import com.xingnang.dto.TripRequest;
+import com.xingnang.service.OmissionService;
 import com.xingnang.service.TemplateService;
 import com.xingnang.service.TripItemService;
 import com.xingnang.service.TripService;
 import com.xingnang.vo.BatchResultVO;
 import com.xingnang.vo.GeneratePreviewVO;
+import com.xingnang.vo.OmissionApplyVO;
 import com.xingnang.vo.ReviewVO;
 import com.xingnang.vo.TemplateVO;
 import com.xingnang.vo.TripCopyVO;
@@ -45,6 +49,9 @@ public class TripController {
 
     @Autowired
     private TemplateService templateService;
+
+    @Autowired
+    private OmissionService omissionService;
 
     @GetMapping
     public Result<PageResult<TripVO>> list(@RequestParam(required = false) String status,
@@ -88,6 +95,18 @@ public class TripController {
     @PostMapping("/{id}/items/batch")
     public Result<BatchResultVO> batchSave(@PathVariable Long id, @Valid @RequestBody PreviewBatchRequest request) {
         return Result.success(tripService.batchSave(id, UserContext.userId(), request));
+    }
+
+    @PostMapping("/{id}/items/apply-omissions")
+    public Result<OmissionApplyVO> applyOmissions(@PathVariable Long id,
+                                                  @RequestBody ApplyOmissionRequest request) {
+        return Result.success(omissionService.apply(id, UserContext.userId(), request));
+    }
+
+    @PostMapping("/{id}/check-omissions")
+    public Result<List<GeneratePreviewVO.RiskItemVO>> checkOmissions(@PathVariable Long id,
+                                                                    @RequestBody(required = false) OmissionCheckRequest request) {
+        return Result.success(omissionService.check(id, UserContext.userId(), request));
     }
 
     @GetMapping("/{id}/items")

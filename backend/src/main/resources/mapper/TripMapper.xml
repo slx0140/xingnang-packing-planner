@@ -14,7 +14,7 @@
 
     <select id="selectByUser" resultType="com.xingnang.entity.Trip">
         SELECT t.id, t.user_id, t.title, t.destination, t.start_date, t.end_date, t.transport,
-               t.activities, t.budget_weight, t.status, t.weather_text, t.weather_temp, t.created_at
+               t.activities, t.destination_type, t.budget_weight, t.status, t.weather_text, t.weather_temp, t.created_at
         FROM trip t
         <include refid="listWhere"/>
         ORDER BY FIELD(t.status, 'PACKING', 'PLANNING', 'COMPLETED'),
@@ -35,16 +35,16 @@
 
     <select id="findById" resultType="com.xingnang.entity.Trip">
         SELECT id, user_id, title, destination, start_date, end_date, transport,
-               activities, budget_weight, status, weather_text, weather_temp, created_at
+               activities, destination_type, budget_weight, status, weather_text, weather_temp, created_at
         FROM trip
         WHERE id = #{id}
     </select>
 
     <insert id="insert" parameterType="com.xingnang.entity.Trip" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO trip (user_id, title, destination, start_date, end_date, transport, activities,
-                          budget_weight, status, weather_text, weather_temp)
+                          destination_type, budget_weight, status, weather_text, weather_temp)
         VALUES (#{userId}, #{title}, #{destination}, #{startDate}, #{endDate}, #{transport}, #{activities},
-                #{budgetWeight}, #{status}, #{weatherText}, #{weatherTemp})
+                #{destinationType}, #{budgetWeight}, #{status}, #{weatherText}, #{weatherTemp})
     </insert>
 
     <update id="update" parameterType="com.xingnang.entity.Trip">
@@ -55,6 +55,7 @@
             end_date = #{endDate},
             transport = #{transport},
             activities = #{activities},
+            destination_type = #{destinationType},
             budget_weight = #{budgetWeight},
             status = #{status},
             weather_text = #{weatherText},

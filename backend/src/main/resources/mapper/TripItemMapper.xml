@@ -4,7 +4,7 @@
 
     <sql id="voColumns">
         ti.id, ti.trip_id, ti.item_id, ti.name, ti.category, ti.quantity, ti.weight,
-        ti.packed, ti.source, ti.used_flag, ti.note, ti.created_at,
+        ti.packed, ti.source, ti.parent_item_id, ti.parent_name, ti.used_flag, ti.note, ti.created_at,
         COALESCE(i.essential, 0) AS essential
     </sql>
 
@@ -38,14 +38,14 @@
 
     <select id="findById" resultType="com.xingnang.entity.TripItem">
         SELECT id, trip_id, item_id, name, category, quantity, weight,
-               packed, source, used_flag, note, created_at
+               packed, source, parent_item_id, parent_name, used_flag, note, created_at
         FROM trip_item
         WHERE id = #{id}
     </select>
 
     <select id="findByTripAndItemId" resultType="com.xingnang.entity.TripItem">
         SELECT id, trip_id, item_id, name, category, quantity, weight,
-               packed, source, used_flag, note, created_at
+               packed, source, parent_item_id, parent_name, used_flag, note, created_at
         FROM trip_item
         WHERE trip_id = #{tripId} AND item_id = #{itemId}
         LIMIT 1
@@ -53,15 +53,17 @@
 
     <select id="findByTripAndNameAndCategory" resultType="com.xingnang.entity.TripItem">
         SELECT id, trip_id, item_id, name, category, quantity, weight,
-               packed, source, used_flag, note, created_at
+               packed, source, parent_item_id, parent_name, used_flag, note, created_at
         FROM trip_item
         WHERE trip_id = #{tripId} AND name = #{name} AND category = #{category}
         LIMIT 1
     </select>
 
     <insert id="insert" parameterType="com.xingnang.entity.TripItem" useGeneratedKeys="true" keyProperty="id">
-        INSERT INTO trip_item (trip_id, item_id, name, category, quantity, weight, packed, source, used_flag, note)
-        VALUES (#{tripId}, #{itemId}, #{name}, #{category}, #{quantity}, #{weight}, #{packed}, #{source}, #{usedFlag}, #{note})
+        INSERT INTO trip_item (trip_id, item_id, name, category, quantity, weight, packed, source,
+                              parent_item_id, parent_name, used_flag, note)
+        VALUES (#{tripId}, #{itemId}, #{name}, #{category}, #{quantity}, #{weight}, #{packed}, #{source},
+                #{parentItemId}, IFNULL(#{parentName}, ''), #{usedFlag}, #{note})
     </insert>
 
     <update id="update" parameterType="com.xingnang.entity.TripItem">

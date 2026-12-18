@@ -16,6 +16,9 @@ public class TripItemVO {
     private BigDecimal weight;
     private Boolean packed;
     private String source;
+    /** 套装依赖：父物品 item.id 与名称快照 */
+    private Long parentItemId;
+    private String parentName;
     private Boolean usedFlag;
     private String note;
     private LocalDateTime createdAt;

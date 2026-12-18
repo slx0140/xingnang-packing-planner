@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xingnang.mapper.ItemDependencyMapper">
+
+    <select id="selectVOByItemId" resultType="com.xingnang.vo.ItemDependencyVO">
+        SELECT d.id,
+               d.item_id,
+               p.name AS item_name,
+               d.depend_item_id,
+               i.name AS depend_item_name,
+               c.name AS depend_category,
+               c.sort_order AS depend_category_sort,
+               i.default_weight AS depend_weight,
+               i.essential AS depend_essential,
+               d.quantity,
+               d.condition_tag,
+               d.enabled
+        FROM item_dependency d
+        JOIN item p ON p.id = d.item_id
+        JOIN item i ON i.id = d.depend_item_id
+        JOIN category c ON c.id = i.category_id
+        WHERE d.item_id = #{itemId}
+        <if test="onlyEnabled">
+            AND d.enabled = 1
+        </if>
+        ORDER BY d.id ASC
+    </select>
+</mapper>

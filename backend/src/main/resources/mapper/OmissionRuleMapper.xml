@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xingnang.mapper.OmissionRuleMapper">
+
+    <sql id="columns">
+        id, name, transport, min_days, max_days, activity_tag, destination_type,
+        required_item_name, required_category, severity, message, enabled, created_at
+    </sql>
+
+    <select id="selectRules" resultType="com.xingnang.vo.OmissionRuleVO">
+        SELECT <include refid="columns"/>
+        FROM omission_rule
+        <if test="onlyEnabled">
+            WHERE enabled = 1
+        </if>
+        ORDER BY id ASC
+    </select>
+
+    <select id="findById" resultType="com.xingnang.vo.OmissionRuleVO">
+        SELECT <include refid="columns"/>
+        FROM omission_rule
+        WHERE id = #{id}
+    </select>
+</mapper>

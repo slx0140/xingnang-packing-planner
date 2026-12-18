@@ -46,7 +46,13 @@ public class PreviewBatchRequest {
         @Size(max = 120, message = "备注不能超过 120 个字")
         private String note;
 
-        /** RULE / MANUAL / TEMPLATE */
+        /** RULE / MANUAL / TEMPLATE / USER_DEFAULT / DEPENDENCY / OMISSION */
         private String source;
+
+        /** 套装依赖：父物品 item.id（仅 source=DEPENDENCY 时保存） */
+        private Long parentItemId;
+
+        @Size(max = 60, message = "父项名称不能超过 60 个字")
+        private String parentName;
     }
 }
