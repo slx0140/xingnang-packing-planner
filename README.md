@@ -32,8 +32,10 @@
 | ![清单预览页](docs/screenshots/32-trip-preview.png) | ![分类重量](docs/screenshots/36-workspace-category-weight.png) |
 | **复制为新旅行：确认新日期** | **打包模式（仅显示未打包）** |
 | ![复制旅行确认日期](docs/screenshots/37-copy-confirm-date.png) | ![打包模式](docs/screenshots/38-packing-mode.png) |
+| **套装依赖带入与高风险遗漏提示** | **工作台：依赖项 / 遗漏补充项与改重** |
+| ![套装依赖带入](docs/screenshots/45-preview-omission-risk.png) | ![工作台依赖与遗漏补充](docs/screenshots/49-workspace-after-edit.png) |
 
-> 截图均为项目真实运行画面（另有“已全部打包”空状态 `39-all-packed.png`、停用必带后的预览 `40-preview-disabled-default.png`、模板套用后的工作台 `41-template-applied.png`、我的旅行空状态 `42-trips-empty.png` 等）；全部 42 张截图的逐张说明见文末「八、验收截图说明」，文件位于 [`docs/screenshots/`](docs/screenshots/)。
+> 截图均为项目真实运行画面（另有“已全部打包”空状态 `39-all-packed.png`、停用必带后的预览 `40-preview-disabled-default.png`、模板套用后的工作台 `41-template-applied.png`、我的旅行空状态 `42-trips-empty.png`、预览页依赖带入 `43-preview-dependencies.png`、移除主项后的依赖提示 `47-preview-dependency-tip.png`、目的地类型表单 `50-trip-form-destination.png` 等）；全部 53 张截图的逐张说明见文末「八、验收截图说明」，文件位于 [`docs/screenshots/`](docs/screenshots/)。
 
 ---
 
@@ -152,6 +154,8 @@ DB_PASSWORD=your_password APP_JWT_SECRET=your_long_random_secret \
 11. **「复制为新旅行」**：在清单工作台顶部、旅行列表卡片或模板与历史页的行程卡片点击即可复制。新旅行保留目的地、交通、活动、预算与全部清单项（`packed=0、used_flag=0`），**日期先置空**并跳转 `/trips/{id}/edit?copy=1` 确认；未补日期前不能生成清单或获取天气（400 明确提示），补齐出发 / 返程日期保存后即可正常使用，可选“出发倒计时”随新日期更新。
 12. **「结束旅行，去复盘」** → 清单锁定，进入复盘页逐项点“未使用”（即时保存）；点“重新开启打包”可恢复编辑并保留复盘标记。
 13. **退出后登录 `admin`** → 物品库可新增 / 编辑 / 删除公共物品（被清单或模板引用的物品不允许删除）；模板与历史里可把模板设为公共；直接访问 `/trips/1` 会被拒绝并提示“无权访问该旅行”。
+14. **套装依赖（阶段 6）**：新建一份“海边 + 游泳”、交通“飞机”、目的地类型选“海滨”、5 天的旅行并生成预览——公共规则推荐“相机”时自动递归带入相机电池、相机充电器、存储卡（`source=DEPENDENCY`，带“依赖带入”徽章与“来自「相机」套装依赖”说明；相机充电器又带入数据线但数据线已存在，只补备注“不重复加入”）。可在工具栏点“依赖带入 3”只看依赖，取消勾选或移除主项“相机”时页面提示依赖项仍保留、可单独移除；确认保存后工作台显示“套装依赖”来源与父项，可继续改数量 / 改重 / 勾选打包 / 删除。
+15. **高风险遗漏检测（阶段 6）**：在预览页取消勾选“充电宝”，顶部风险面板出现“发现 1 条需确认的遗漏”——高风险、充电宝、`飞机出行充电宝 · 交通：飞机` 与原因（100Wh 限制）；再取消勾选“泳衣 / 防水袋”会出现“游泳活动泳衣（高风险）”“海滨目的地防水袋（中风险）”。可点单条“补充”或“全部补充（N 项）”，补充后该项在预览中标“遗漏补充 + 清单已有 1 件”（不重复勾选保存），到工作台可改重量（默认取公共物品库默认重量，无库内物品为 0kg，可在工作台行内“改重”）并打包。普通用户无法访问规则维护接口（`GET /api/omission-rules` 返回 403），清单齐全时面板显示“未发现高风险遗漏”。
 
 ---
 
@@ -165,10 +169,12 @@ DB_PASSWORD=your_password APP_JWT_SECRET=your_long_random_secret \
 | 工作台 | 规划中 / 打包中 / 已完成计数、进行中旅行（打包优先）、接下来出发、未打包必需品提醒、最近模板 —— 全部来自 `GET /api/dashboard` |
 | 旅行管理 | 列表（状态 Tab、关键词搜索、分页、按打包优先排序，日期待确认的副本排后）、新建、编辑、删除、**一键复制为新旅行**（保留目的地 / 交通 / 活动 / 预算与清单快照，`packed=0、used_flag=0`，日期置空待确认；未补日期前生成 / 天气返回 400，补齐后恢复）；表单校验（名称、目的地必填、出发 / 返程日期必填、结束日期不早于开始日期、天数 ≤ 30、活动 1~6 个、预算 0.5~50kg）；新建提交后进入清单预览页；副本进入 `/trips/{id}/edit?copy=1` 日期确认流程 |
 | 清单生成（规则） | 先合并当前用户“启用且默认带入”的个人必带物品（个人设置优先，同名称同分类替代公共规则），再按天数、季节（出发至返程覆盖的月份推导）、交通方式、活动标签匹配公共物品库；必需品始终纳入；输出的是**预览**（含 `name / category / quantity / weight / source / note / essential` 等字段），确认后才批量写入；空列表保存返回明确错误 |
-| 清单预览页 | 独立页面 `/trips/{id}/preview`：按分类分组展示预览项，可勾选 / 取消、调数量、移除预览项、添加自定义预览项（名称 / 分类 / 数量 / 单件重量 / 备注，重复添加会提示）、恢复默认建议；实时显示已选件数与预计新增重量；空预览或未勾选任何项时点确认不保存并给出明确提示；确认后批量保存并跳转清单工作台 |
+| 清单预览页 | 独立页面 `/trips/{id}/preview`：按分类分组展示预览项，可勾选 / 取消、调数量、移除预览项、添加自定义预览项（名称 / 分类 / 数量 / 单件重量 / 备注，重复添加会提示）、恢复默认建议；实时显示已选件数与预计新增重量；空预览或未勾选任何项时点确认不保存并给出明确提示；确认后批量保存并跳转清单工作台；含“依赖带入”徽章 / 统计 / 筛选与“高风险遗漏检测”面板（缺失项只提示不自动插入，单条 / 全部补充、检测失败重试） |
+| 套装依赖（阶段 6） | 新增 `item_dependency` 表与 `GET /api/items/{id}/dependencies`：生成预览时对每个候选递归展开依赖（`enabled=1` 且条件标签为空或命中当前旅行活动 / 交通），`visited` 防环、最大深度 5，同名同分类去重（已存在只补备注）；新依赖项 `source=DEPENDENCY`、`parentItemId/parentName` 记录父物品、数量取配置、重量取库默认、勾选跟随父项；取消 / 移除主项不强制删依赖；批量保存保留来源与父项（六种 `source`） |
+| 高风险遗漏（阶段 6） | 新增 `omission_rule` 表（预置 6 条规则，含交通、天数区间、活动标签、目的地类型条件与 HIGH / MEDIUM 级别）：生成预览后匹配规则，缺失项写入 `riskItems`（`ruleId / ruleName / itemName / category / severity / message / matchedText / itemId / weight`）只提示不自动插入，无匹配返回 `[]`；`POST /api/trips/{id}/check-omissions` 按当前勾选动态复检，`POST /api/trips/{id}/items/apply-omissions` 接收规则 ID 或风险项直接补充到 `trip_item`（`source=OMISSION`、`packed=0`、`used_flag=0`，按名称 + 分类去重、重新校验条件与归属）；管理员只读 `GET /api/omission-rules`，普通用户 403 / 无修改接口；`trip` 新增可选 `destinationType`（未标注 / 海滨 / 城市 / 山地 / 雪原） |
 | 天气驱动 | 可选调用 Open-Meteo 免费接口（无需 Key）：按温度加保暖外套 / 保暖内衣，按降雨加雨伞（登山为雨衣），按高温加遮阳帽 / 防晒霜，并抑制明显不合时宜的冬季保暖推荐；天气追加项也按名称 + 分类去重；无网络、超出预报期、目的地无法解析时自动降级为季节规则，页面明确提示，不编造天气 |
 | 复盘降权 | 旅行完成并标记未使用后，下次同活动标签（有交集）的行程生成时，对非必需品按未使用比例降低推荐权重、默认不勾选、排序靠后并写明原因；证件、药品等必需品永不降权 |
-| 清单工作台 | 增删改物品、数量步进 / 输入、单件重量修改、备注行内编辑、勾选打包、按分类 / 未打包 / 已打包 / 必需品 / 关键词筛选、来源统计（规则 / 手动 / 模板套用 / 个人必带）、实时打包进度、总重与预算、超重提醒、出发倒计时（后端 `daysUntilStart`）、未打包必需品名单、重量按“单件 × 数量”展示；**打包模式开关**：开启后只请求并显示未打包项（`GET /items?packed=0`），勾选后列表递减、进度与剩余件数同步，全部打包显示“已全部打包”并可直接退出；头卡“分类重量”汇总条展示各分类重量 / 占比 / 最重标记，超重时提示超重值与最重分类 |
+| 清单工作台 | 增删改物品、数量步进 / 输入、单件重量行内“改重”、备注行内编辑、勾选打包、按分类 / 未打包 / 已打包 / 必需品 / 关键词筛选、来源统计（规则 / 手动 / 模板套用 / 个人必带 / 套装依赖 / 遗漏补充，仅 >0 显示）、依赖项显示“来自「X」套装依赖”、实时打包进度、总重与预算、超重提醒、出发倒计时（后端 `daysUntilStart`）、未打包必需品名单、重量按“单件 × 数量”展示；**打包模式开关**：开启后只请求并显示未打包项（`GET /items?packed=0`），勾选后列表递减、进度与剩余件数同步，全部打包显示“已全部打包”并可直接退出；头卡“分类重量”汇总条展示各分类重量 / 占比 / 最重标记，超重时提示超重值与最重分类 |
 | 物品库 | 全部用户可浏览、搜索、按分类 / 类型 / 季节 / 活动筛选、分页；管理员可新增、编辑、删除（含标签规范化与引用保护）；普通用户只读 |
 | 模板与历史 | 从清单保存模板（`trip_item → template/template_item`，归属当前用户，可设公共仅管理员有效）、套用模板到旅行（校验模板归属与旅行可编辑，写入 `source=TEMPLATE、packed=0、used_flag=0`，自动合并已有物品，套用后可继续编辑）、查看模板明细、编辑名称 / 公共属性、删除二次确认（删除模板只删模板与明细，**已生成的旅行清单不变**）；历史行程列表可跳转复盘或工作台，也可一键“复制为新旅行” |
 | 体验细节 | 全局 Toast、确认弹窗、骨架屏 / 按钮 Loading、空状态、表单校验、403 / 404 / 409 友好提示、窄屏自适应（≤ 980px 抽屉侧栏） |
@@ -188,20 +194,21 @@ DB_PASSWORD=your_password APP_JWT_SECRET=your_long_random_secret \
 │   ├── init.sql                  ← 建库建表 + 索引 + 外键 + 演示数据 + 条数自检（全新库）
 │   ├── upgrade-v2-stage1.sql     ← 阶段 1 增量迁移：user 表补 email / phone（保留旧数据）
 │   ├── upgrade-v2-stage2.sql     ← 阶段 2 增量迁移：新建 user_item 表（保留旧数据）
-│   └── upgrade-v2-stage4.sql     ← 阶段 4 增量迁移：trip.start_date / end_date 改为允许为空（保留旧数据）
+│   ├── upgrade-v2-stage4.sql     ← 阶段 4 增量迁移：trip.start_date / end_date 改为允许为空（保留旧数据）
+│   └── upgrade-v2-stage6.sql     ← 阶段 6 增量迁移：新增 item_dependency / omission_rule，trip.destination_type，trip_item.parent_item_id / parent_name 与预置数据（保留旧数据）
 ├── backend/
 │   ├── pom.xml
 │   └── src/main/
 │       ├── java/com/xingnang/
 │       │   ├── common/           ← Result、PageResult、LoginUser、UserContext(ThreadLocal)
 │       │   ├── config/           ← WebMvcConfig(拦截器 + CORS)、PasswordConfig(BCrypt)
-│       │   ├── controller/       ← Auth / Me / UserItem / Trip / TripItem / Item / Category / Template / Dashboard / Spa
+│       │   ├── controller/       ← Auth / Me / UserItem / Trip / TripItem / Item / Category / Template / Dashboard / OmissionRule / Spa
 │       │   ├── dto/              ← 入参对象（Validation 注解）
-│       │   ├── entity/           ← 8 张表对应实体
+│       │   ├── entity/           ← 10 张表对应实体（阶段 6 新增 ItemDependency、OmissionRule）
 │       │   ├── exception/        ← BizException、GlobalExceptionHandler
 │       │   ├── interceptor/      ← JwtInterceptor
 │       │   ├── mapper/           ← MyBatis Mapper 接口
-│       │   ├── service/          ← Auth（注册/登录/资料/改密）/ UserItem / Trip / TripItem / Item / Template / RuleEngine / Weather / TripGuard
+│       │   ├── service/          ← Auth（注册/登录/资料/改密）/ UserItem / Trip / TripItem / Item / Template / RuleEngine / Dependency / Omission / Weather / TripGuard
 │       │   ├── util/             ← JwtUtil、TagUtil、WeightUtil
 │       │   └── vo/               ← 出参对象（TripVO、GeneratePreviewVO 等）
 │       └── resources/
@@ -247,6 +254,8 @@ DB_PASSWORD=your_password APP_JWT_SECRET=your_long_random_secret \
 - **一键复制旅行（阶段 4）**：`POST /api/trips/{id}/copy` 在同一事务里新建旅行（标题追加“（副本）”、复制目的地 / 交通 / 活动 / 预算）并复制全部清单项（保留 `itemId/name/category/quantity/weight/note/source`，`packed=0、used_flag=0`）；**日期列写入 `NULL`**、清空缓存天气、`status=PLANNING`，返回 `TripCopyVO{id, sourceTripId, title, copiedCount, needsSchedule}`。`trip.start_date / end_date` 因此放开为可空（仅复制路径会产生空日期，新增 / 编辑仍校验必填）；副本在补齐日期前调用 `generate-items` / `weather` 返回 400 `请先补充出发和返程日期，再生成清单或获取天气`，补齐后恢复，列表排序把“未完成且无日期”的副本排后。
 - **打包模式（阶段 4）**：前端开关只切换数据源为 `GET /api/trips/{id}/items?packed=0`（服务端既有 `packed` 条件，不新增接口）；勾选打包后该项从当前列表移除并重新拉取 `summary`，未打包列表递减、进度与“还有 N 件未打包”同步；`summary.unpackedCount = 0 且 totalCount > 0` 时展示“已全部打包”空状态并可直接退出打包模式；关闭开关重新展示全部项，勾选状态以服务端为准。
 - **分类重量与出发倒计时展示（阶段 4）**：`summary.categoryWeights[]` 由 SQL `GROUP BY category` 按 `SUM(weight × quantity)` 汇总（各项之和等于 `totalWeight`），头卡“分类重量”汇总条逐项显示重量 / 占比，最重分类用琥珀底与“最重”徽章标出；超重时总重卡片给出超重值与最重分类。`TripVO.daysUntilStart` 由服务端按 `LocalDate.now()` 实时计算（无日期或 `COMPLETED` 为 `null`，当天出发为 0，进行中为负），不建提醒表、不落库；前端优先使用后端值，无日期显示“日期待确认 / 待定日期”。
+- **套装依赖展开与父项存储（阶段 6）**：`item_dependency` 记录“主物品 → 依赖物品 + 数量 + 条件标签”；生成预览在 USER_DEFAULT + RULE、天气调整与停用过滤后调用 `RuleEngineService.expandDependencies`：`enabled=1` 且 `condition_tag` 为空或按逗号拆分命中当前旅行活动 / 交通的配置才生效；BFS 递归，`visited` 用 `name.trim().toLowerCase() + "|" + category.trim()` 防环，最大深度 5（根深度 0，≥5 不再展开子级）；已存在于候选或清单的同键项只补 `note` 不重复；新依赖项 `source=DEPENDENCY`、`selected` 跟随父项（已存在或父项降权则不勾选）、`weight` 取库默认、不参与复盘降权。父子关系采用 `trip_item` 新增 `parent_item_id`（FK `item.id` ON DELETE SET NULL）+ `parent_name` 快照两列，不改 `note` 备注语义；`batch` 保存仅对 `DEPENDENCY` 写入父项（`parentName` 去空格截断 60），其余来源置 `NULL / ""`；复制旅行保留父项信息。
+- **高风险遗漏检测与补充（阶段 6）**：`omission_rule` 按交通方式、天数闭区间、活动标签、目的地类型匹配（空 / `NULL` 条件不限，填写条件全部满足），已带集合 = 清单已有物品 ∪ 预览已勾选项（统一键 `name.trim().toLowerCase() + "|" + category.trim()`）；缺失项只写入 `GeneratePreviewVO.riskItems`，不自动插入。`POST /api/trips/{id}/check-omissions` 按前端当前勾选复检（不落库）；`POST /api/trips/{id}/items/apply-omissions` 接收 `ruleIds` / `riskItems`，重新校验归属、可编辑、规则存在与启用、条件匹配后直接写入 `trip_item`（`source=OMISSION`、`packed=0`、`used_flag=0`、`quantity=1`、`weight` 取库默认或 `0.00`）并按名称 + 分类去重。前端补充成功后把该项在预览中标记为 `persisted`（“遗漏补充 + 清单已有 1 件”，不可重复勾选 / 移除，`save()` 跳过），避免与批量保存重复合并数量；工作台补齐单件重量行内修改，0kg 项也能修正。普通用户访问规则维护返回 403，无规则修改接口（POST 返回 405）。目的地类型采用 `trip.destination_type` 可选列（`'' / 海滨 / 城市 / 山地 / 雪原`），不按关键词猜测。
 - **注册与密码口径**：用户名唯一索引 `uk_user_username` + 业务层查重（并发由唯一索引兜底返回 409「用户名已存在」）；密码 BCrypt 存储、绝不出现在接口返回中；修改密码必须先 `matches` 校验原密码。
 
 更完整的内容见：
@@ -292,9 +301,9 @@ git push -u origin main
 
 ## 八、验收截图说明
 
-以下截图全部由 Edge Headless（1440×900，窄屏两张为 390×844）在真实运行的系统上截取，对应自动化脚本 `.e2e/stage1_ui.js ~ stage5_ui.js`，**无原型图、无设计稿、无合成图**。截图文件统一位于 `docs/screenshots/`（提交包中为 `docs/screenshots/`）。
+以下截图全部由 Edge Headless（1440×900，窄屏为 390×844）在真实运行的系统上截取，对应自动化脚本 `.e2e/stage1_ui.js ~ stage6_ui.js`，**无原型图、无设计稿、无合成图**。截图文件统一位于 `docs/screenshots/`（提交包中为 `docs/screenshots/`）。
 
-### 8.1 本次扩展（阶段 1 ~ 4）验收要点对应截图
+### 8.1 扩展阶段（阶段 1 ~ 6）验收要点对应截图
 
 | 验收点 | 截图 | 画面说明 |
 | --- | --- | --- |
@@ -317,9 +326,15 @@ git push -u origin main
 | 模板套用 | `41-template-applied.png` / `08-apply-template.png` | 套用模板后的工作台 3 项均标“模板复用”、进度 0/3；`08` 为套用弹窗中预览模板明细 |
 | 复制旅行 | `37-copy-confirm-date.png` | 复制为新旅行后跳转 `?copy=1` 日期确认页：横幅说明清单已保留（均为未打包），日期为空待确认 |
 | 空状态 | `42-trips-empty.png` | 新用户“我的旅行”空状态：“还没有旅行，创建第一个旅行”与“新建旅行”按钮，真实 0 个旅行 |
-| 窄屏适配 | `21` / `31` / `35` | 390px 宽度下的个人中心、必带物品与清单预览页，无横向溢出 |
+| 窄屏适配 | `21` / `31` / `35` / `52` / `53` | 390px 宽度下的个人中心、必带物品、清单预览页、清单工作台，无横向溢出 |
+| 套装依赖带入（阶段 6） | `43-preview-dependencies.png` | 生成预览自动带入相机电池 / 相机充电器 / 存储卡 3 项依赖，带“依赖带入”徽章、来自「相机」套装依赖说明、顶部“套装依赖已带入 3 项”提示条与“全部 34 / 依赖带入 3”筛选；默认清单齐全时风险面板显示“未发现高风险遗漏” |
+| 依赖递归与去重（阶段 6） | `49-workspace-after-edit.png` | 工作台电子设备分类：数据线备注补充“「相机充电器」套装依赖已带入，不重复加入”，相机电池 / 相机充电器标“套装依赖 + 来自「相机」套装依赖”并带“改重”入口 |
+| 取消 / 移除主项的依赖处理（阶段 6） | `47-preview-dependency-tip.png` | 移除“相机”后提示“已移除「相机」，它带入的 3 项依赖（…）仍保留在预览中，可单独取消或移除”，依赖项保留可单独移除 |
+| 高风险遗漏检测与补充（阶段 6） | `44-preview-risk-error.png` / `45-preview-omission-risk.png` / `46-preview-risk-applied.png` | 检测失败“检测暂不可用 + 重试”；重试后命中“飞机出行充电宝”（高风险、原因含 100Wh 限制、底部“补充”与头部“全部补充（1 项）”）；补充后风险清空并更新为“遗漏补充 + 清单已有 1 件”，不重复提示 |
+| 工作台遗漏补充项与改重（阶段 6） | `48-workspace-dependency-omission.png` / `49-workspace-after-edit.png` / `51-workspace-delete-confirm.png` | 工作台 32 项 / 6.97kg 汇总；充电宝“遗漏补充”改重 0.3kg 并已打包；依赖项删除二次确认说明重算总重与进度 |
+| 旅行表单目的地类型（阶段 6） | `50-trip-form-destination.png` | 新建旅行可选“目的地类型”下拉（未标注 / 海滨 / 城市 / 山地 / 雪原）及用途提示 |
 
-### 8.2 全部截图索引（01 ~ 42）
+### 8.2 全部截图索引（01 ~ 53）
 
 | 编号 | 文件 | 说明 |
 | --- | --- | --- |
@@ -365,6 +380,17 @@ git push -u origin main
 | 40 | `40-preview-disabled-default.png` | 停用必带后的新旅行生成预览（不再带入身份证） |
 | 41 | `41-template-applied.png` | 模板套用后的清单工作台（3 项“模板复用”） |
 | 42 | `42-trips-empty.png` | 我的旅行空状态（新用户 0 个旅行） |
+| 43 | `43-preview-dependencies.png` | 清单预览页：套装依赖带入 3 项与“依赖带入”筛选、风险面板“未发现高风险遗漏” |
+| 44 | `44-preview-risk-error.png` | 取消勾选后检测失败：“检测暂不可用”+失败原因+“重试” |
+| 45 | `45-preview-omission-risk.png` | 命中“飞机出行充电宝”高风险：原因、命中条件、“补充”与“全部补充” |
+| 46 | `46-preview-risk-applied.png` | 全部补充后：风险清空，泳衣 / 防水袋更新为“遗漏补充 + 清单已有 1 件” |
+| 47 | `47-preview-dependency-tip.png` | 移除主项相机后的依赖提示条：3 项依赖仍保留、可单独取消或移除 |
+| 48 | `48-workspace-dependency-omission.png` | 保存后的清单工作台顶部：32 项、进度 0/32、总重 6.97kg / 预算 15kg |
+| 49 | `49-workspace-after-edit.png` | 工作台电子设备分类：遗漏补充项（充电宝已改重 0.3kg、已打包）与依赖项（相机电池 / 相机充电器，父项、改重、数量 2） |
+| 50 | `50-trip-form-destination.png` | 新建旅行表单：可选“目的地类型”下拉与提示 |
+| 51 | `51-workspace-delete-confirm.png` | 删除依赖项“相机充电器”的二次确认弹窗 |
+| 52 | `52-workspace-mobile.png` | 390px 清单工作台：无横向溢出 |
+| 53 | `53-preview-mobile.png` | 390px 清单预览页：无横向溢出 |
 
 ---
 
@@ -390,8 +416,14 @@ git push -u origin main
 | 14 | 空状态 | 我的旅行、必带物品、清单工作台、预览、打包完成均有真实空状态与下一步入口 | 13.1 / 13.3、截图 23 / 34 / 39 / 42 |
 | 15 | Loading | 必带物品加载展示 5 行骨架屏与“正在读取必带物品汇总…”，完成后显示真实数据 | 13.1 / 13.3、截图 22 |
 | 16 | 接口失败提示 | 500 时显示“必带物品加载失败 + 后端错误信息 + 重新加载”，点击可恢复；400 / 401 / 403 / 404 / 409 均有明确中文提示 | 13.1 / 13.3 |
+| 17 | 套装依赖带入与去重 | 选“相机”自动带入 3 项依赖（`DEPENDENCY`、父项相机）；已有依赖不重复只补备注；递归防环 + 深度 5；取消 / 移除主项不强制删依赖；批量保存六种 `source` 与父项正确 | 14.1、14.2 C01~C18、14.3 G1~G3 / N1、截图 43 / 47 / 49 |
+| 18 | 高风险遗漏检测 | 按交通 / 天数 / 活动 / 目的地类型匹配 6 条预置规则；缺失项只进 `riskItems` 不自动插入；无匹配返回 `[]` 并显示“未发现高风险遗漏”；高风险 / 中风险级别与原因完整 | 14.2 D01~D34、14.3 D1~D3 / C4、截图 44 / 45 |
+| 19 | 一键补充去重 | 单条 / 全部补充写入 `OMISSION`，同名同分类不重复；补充后预览更新为“遗漏补充 + 清单已有”，风险不再提示；重复补充 `skippedCount=1` | 14.2 D15~D21 / D34、14.3 E1~E3 / F1~F3、截图 46 |
+| 20 | 规则权限与越权 | 普通用户 `GET /api/omission-rules` 403、POST 405；未登录 401；跨用户生成 / 保存 / 检测 / 补充 403；不存在 404 | 14.2 A / C14 / D03~D04 / D22 / D27~D30 |
+| 21 | 工作台编辑与统计 | 依赖项、遗漏补充项均可改数量、改单件重量、备注、勾选打包、二次确认删除；总重 = 各行重量 × 数量之和且与汇总 / 分类重量一致 | 14.2 E05~E09、14.3 I1 / J1~J2 / K1~K2 / L1~L2、截图 49 / 51 |
+| 22 | 目的地类型与空保存 | `destinationType` 可选保存 / 编辑 / 复制继承、非法 400、不传默认空串；空列表批量保存 400 且前端拦截提示 | 14.2 E01 / F01~F05、14.3 B1、截图 50 |
 
-最终回归结果：接口测试 359 项（阶段 1 ~ 5：44 + 94 + 63 + 67 + 91）、浏览器端到端 137 项（23 + 7 + 36 + 29 + 27 + 15）全部通过；`sql/init.sql` 可一键复位演示库（2 个账号、10 个分类、49 件公共物品、3 段演示旅行、2 个模板、4 条必带物品）。
+最终回归结果：接口测试 433 项（阶段 1 ~ 6：44 + 94 + 63 + 67 + 91 + 74）、浏览器端到端 167 项（23 + 7 + 36 + 29 + 27 + 15 + 30）全部通过；`sql/init.sql` 可一键复位演示库（2 个账号、10 个分类、52 件公共物品、3 段演示旅行、2 个模板、46 条模板明细、4 条必带物品、6 条套装依赖、6 条遗漏规则）。
 
 ### 9.2 代码说明文档索引（本次扩展相关章节）
 
@@ -404,12 +436,16 @@ git push -u origin main
 | 生成清单合并规则（个人必带优先、同名同分类去重、停用不带回、天气追加去重） | `docs/01-接口文档.md` §5.1；`docs/03-结课报告.md` §5.9 |
 | 批量保存流程（预览不落库 → 确认后 `POST /items/batch` 写入 `packed=0、used_flag=0`、保留四种 `source`） | `docs/01-接口文档.md` §5.2；`docs/03-结课报告.md` §5.1 / §5.10；`README.md`「五」 |
 | 阶段 4 接口：复制旅行 `POST /api/trips/{id}/copy`、保存 / 套用模板、打包筛选、分类重量与 `daysUntilStart` | `docs/01-接口文档.md` §4.6、§5.3、§6.1、§8.3、§8.4 |
-| 验收截图说明（16 项验收点对应截图 + 42 张全索引） | `README.md`「八、验收截图说明」；`docs/04-测试报告.md` §13.5 |
-| 测试清单与最终回归（16 项验收点、91 项接口、15 项浏览器、全量 496 项） | `docs/04-测试报告.md` §13 |
+| 验收截图说明（22 项验收点对应截图 + 53 张全索引） | `README.md`「八、验收截图说明」；`docs/04-测试报告.md` §13.5、§14.5 |
+| 阶段 6 新表与扩展列（`item_dependency`、`omission_rule`、`trip.destination_type`、`trip_item.parent_item_id / parent_name`）与预置数据 | `docs/02-数据库设计.md` §2.4 / §2.5 / §2.9 / §2.10；`sql/upgrade-v2-stage6.sql` |
+| 阶段 6 接口：`GET /api/items/{id}/dependencies`；生成预览扩展 `dependencyCount / riskItems / riskCount / parentItemId / parentName`；批量保存六种 `source` 与父项；`POST /api/trips/{id}/check-omissions`；`POST /api/trips/{id}/items/apply-omissions`；`GET /api/omission-rules`（管理员）；`TripRequest / TripVO.destinationType` | `docs/01-接口文档.md` §1.4、§4.2、§4.6、§5.1、§5.2、§5.5、§5.6、§6.1、§9.6、§9.7 |
+| 阶段 6 设计实现说明（依赖递归 / 防环 / 深度 5、父项存储二选一、遗漏检测与补充、目的地类型、问题修复） | `docs/03-结课报告.md` §5.12、§9 第 14~15 条 |
+| 测试清单与最终回归（阶段 5：16 项验收点、91 项接口、15 项浏览器、全量 496 项；阶段 6：74 项接口、30 项浏览器、全量 600 项） | `docs/04-测试报告.md` §13、§14 |
 
 ### 9.3 提交包说明
 
 - 压缩包命名：`学号_姓名_行囊清单_轨道B.zip`（提交前把“学号 / 姓名”替换为本人信息，并同步补填到本文件开头与结课报告开头）。
-- 包内根目录：`backend/`、`frontend/`（源码，不含 `node_modules`、`dist`、`target`、`.idea`、`static` 构建产物）、`sql/`（初始化与增量 SQL）、`scripts/`（一键构建脚本）、`docs/`（接口 / 数据库 / 结课报告 / 测试报告与 42 张截图）、`README.md`（代码说明文档）。
+- 包内根目录：`backend/`、`frontend/`（源码，不含 `node_modules`、`dist`、`target`、`.idea`、`static` 构建产物）、`sql/`（初始化与增量 SQL）、`scripts/`（一键构建脚本）、`docs/`（接口 / 数据库 / 结课报告 / 测试报告与 53 张截图）、`README.md`（代码说明文档）。
 - 压缩包内不含：`node_modules`、`target`、`dist`、`static`、`.idea`、`.git`、`.workbuddy`、`.e2e`、日志与旧压缩包。
+- 已有旧库升级可依次执行 `sql/upgrade-v2-stage1.sql`、`sql/upgrade-v2-stage2.sql`、`sql/upgrade-v2-stage4.sql`、`sql/upgrade-v2-stage6.sql`（均保留旧数据、可重复执行）。
 - 解压后从 `README.md`「一、快速开始」按序执行：导入 `sql/init.sql` → 一键构建（`bash scripts/build.sh` 或 `.\scripts\build.ps1`，会自动安装前端依赖）→ `java -jar backend/target/xingnang-backend-1.0.0.jar` → 访问 `http://127.0.0.1:8080`（演示账号 `demo / 123456`，管理员 `admin / 123456`）。
