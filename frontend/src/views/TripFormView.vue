@@ -91,6 +91,18 @@
             </div>
 
             <div class="field">
+              <label for="trip-destination-type">目的地类型（可选）</label>
+              <select id="trip-destination-type" v-model="form.destinationType" class="select">
+                <option value="">未标注（不参与目的地类型匹配）</option>
+                <option value="海滨">海滨</option>
+                <option value="城市">城市</option>
+                <option value="山地">山地</option>
+                <option value="雪原">雪原</option>
+              </select>
+              <span class="hint">用于高风险遗漏规则匹配，例如海滨目的地会提醒携带防水袋；不选不影响其他功能。</span>
+            </div>
+
+            <div class="field">
               <label>交通方式<span class="req">*</span></label>
               <div class="choice-group">
                 <button
@@ -352,6 +364,7 @@ const form = reactive({
   transport: '高铁',
   activities: [],
   otherActivity: '',
+  destinationType: '',
   budgetWeight: 8,
 })
 const errors = reactive({
@@ -502,6 +515,7 @@ function buildPayload() {
     endDate: form.endDate,
     transport: form.transport,
     activities: acts,
+    destinationType: form.destinationType || '',
     budgetWeight: Number(form.budgetWeight),
   }
 }
@@ -585,6 +599,7 @@ async function init() {
     form.startDate = trip.startDate || ''
     form.endDate = trip.endDate || ''
     form.transport = trip.transport || '高铁'
+    form.destinationType = trip.destinationType || ''
     form.budgetWeight = Number(trip.budgetWeight || 8)
     const custom = (trip.activities || []).find((a) => a.startsWith('其他：'))
     if (custom) {

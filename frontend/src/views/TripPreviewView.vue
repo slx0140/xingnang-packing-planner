@@ -103,6 +103,53 @@
         </ul>
       </div>
 
+      <!-- 高风险遗漏检测 -->
+      <section class="risk-panel" :class="{ has: riskItems.length > 0 }" aria-live="polite">
+        <div class="risk-head">
+          <div class="risk-title">
+            <ShieldAlert :size="16" />
+            <strong>高风险遗漏检测</strong>
+            <span v-if="riskChecking" class="risk-status"><LoaderCircle :size="13" class="spin" />正在按当前勾选重新检测…</span>
+            <span v-else-if="riskError" class="risk-status risk-fail">检测暂不可用</span>
+            <span v-else-if="riskItems.length" class="risk-status risk-count">发现 {{ riskItems.length }} 条需确认的遗漏</span>
+            <span v-else class="risk-status">未发现高风险遗漏</span>
+          </div>
+          <div v-if="riskItems.length" class="risk-head-actions">
+            <button type="button" class="btn btn-sm btn-primary" :disabled="riskApplying || riskChecking" @click="applyAllRisks">
+              <LoaderCircle v-if="riskApplying" :size="14" class="spin" />
+              {{ riskApplying ? '正在补充…' : `全部补充（${riskItems.length} 项）` }}
+            </button>
+          </div>
+        </div>
+        <p class="risk-desc">按交通方式、天数、活动标签与目的地类型匹配已启用的遗漏规则；只提示、不自动插入预览或清单，确认后按“遗漏补充”写入清单（同名同分类不重复）。</p>
+        <div v-if="riskError" class="risk-error" role="alert">
+          <span>{{ riskError }}</span>
+          <button type="button" class="link-btn" :disabled="riskChecking" @click="recheckOmissions">重试</button>
+        </div>
+        <ul v-if="riskItems.length" class="risk-list">
+          <li v-for="risk in riskItems" :key="risk.ruleId" class="risk-row">
+            <div class="risk-main">
+              <div class="risk-row-head">
+                <span class="risk-level" :class="risk.severity === 'HIGH' ? 'high' : 'medium'">{{ risk.severity === 'HIGH' ? '高风险' : '中风险' }}</span>
+                <strong>{{ risk.itemName }}</strong>
+                <span class="risk-cat">{{ risk.category }}</span>
+                <span class="risk-rule">{{ risk.ruleName }} · {{ risk.matchedText }}</span>
+              </div>
+              <p class="risk-msg">{{ risk.message }}</p>
+            </div>
+            <button
+              type="button"
+              class="btn btn-sm btn-secondary risk-apply"
+              :disabled="riskApplying || isApplyingRule(risk.ruleId)"
+              @click="applyRisk(risk)"
+            >
+              <LoaderCircle v-if="isApplyingRule(risk.ruleId)" :size="13" class="spin" />
+              {{ isApplyingRule(risk.ruleId) ? '补充中…' : '补充' }}
+            </button>
+          </li>
+        </ul>
+      </section>
+
       <div v-if="saveError" class="banner banner-danger tp-banner" role="alert">
         <CircleAlert :size="17" /><span>{{ saveError }}</span>
       </div>
@@ -112,6 +159,11 @@
         <div class="tp-toolbar">
           <span class="tp-list-count">预览明细（未勾选的不会保存，可调整数量、添加或移除物品）</span>
           <div class="tp-tools">
+            <template v-if="dependencyRows.length">
+              <button type="button" class="pv-filter-btn" :class="{ on: !depOnly }" :aria-pressed="!depOnly" @click="depOnly = false">全部 {{ rows.length }}</button>
+              <button type="button" class="pv-filter-btn" :class="{ on: depOnly }" :aria-pressed="depOnly" @click="depOnly = true">依赖带入 {{ dependencyRows.length }}</button>
+              <span class="tool-sep">·</span>
+            </template>
             <button type="button" class="btn btn-sm btn-primary" @click="openAdd">
               <Plus :size="14" />添加物品
             </button>
@@ -119,6 +171,15 @@
             <span class="tool-sep">·</span>
             <button type="button" class="link-btn" :disabled="saving" @click="clearSelection">全部不选</button>
           </div>
+        </div>
+
+        <div v-if="dependencyRows.length" class="dep-bar">
+          <strong>套装依赖已带入 {{ dependencyRows.length }} 项</strong>
+          <span>{{ dependencyRows.map((r) => r.name).join('、') }}（来自 {{ depParents }}，可单独取消或移除）</span>
+        </div>
+        <div v-if="depTip" class="dep-tip" role="status">
+          <span>{{ depTip }}</span>
+          <button type="button" class="link-btn" @click="depTip = ''">知道了</button>
         </div>
 
         <!-- 添加物品表单 -->
@@ -233,23 +294,27 @@
                 type="button"
                 class="pv-check"
                 :class="{ on: row.checked }"
-                :aria-label="row.checked ? `取消选择${row.name}` : `选择${row.name}`"
+                :disabled="row.persisted"
+                :aria-label="row.persisted ? `${row.name}已补充到清单` : (row.checked ? `取消选择${row.name}` : `选择${row.name}`)"
                 :aria-pressed="row.checked"
-                @click="row.checked = !row.checked"
+                @click="toggleRow(row)"
               >
                 <Check v-if="row.checked" :size="14" :stroke-width="2.6" />
               </button>
 
-              <div class="pv-main" @click="row.checked = !row.checked">
+              <div class="pv-main" @click="toggleRow(row)">
                 <div class="pv-title">
                   <strong>{{ row.name }}</strong>
                   <span v-if="row.source === 'USER_DEFAULT'" class="pv-badge personal">个人必带</span>
+                  <span v-else-if="row.source === 'DEPENDENCY'" class="pv-badge dep">依赖带入</span>
                   <span v-else-if="row.source === 'MANUAL'" class="pv-badge manual">手动添加</span>
+                  <span v-else-if="row.source === 'OMISSION'" class="pv-badge omission">遗漏补充</span>
                   <span v-else-if="row.essential" class="pv-badge essential">必需品</span>
                   <span v-if="row.downweighted" class="pv-badge down">已降权</span>
                   <span v-if="row.exists" class="pv-badge exists">清单已有 {{ row.existingQuantity }} 件</span>
                 </div>
                 <p class="pv-reason">{{ row.reason }}</p>
+                <p v-if="row.parentName" class="pv-from">来自「{{ row.parentName }}」套装依赖</p>
                 <p v-if="row.note" class="pv-note">备注：{{ row.note }}</p>
               </div>
 
@@ -277,6 +342,7 @@
               </div>
 
               <button
+                v-if="!row.persisted"
                 type="button"
                 class="pv-remove"
                 :aria-label="`移除预览项${row.name}`"
@@ -309,11 +375,11 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowLeft, MapPin, LoaderCircle, CloudSun, CloudOff, TrendingDown, Info,
-  CircleAlert, Check, Minus, Plus, Trash2, Sparkles,
+  CircleAlert, Check, Minus, Plus, Trash2, Sparkles, ShieldAlert,
 } from 'lucide-vue-next'
 import EmptyState from '../components/EmptyState.vue'
 import CategoryIcon from '../components/CategoryIcon.vue'
@@ -333,6 +399,15 @@ const rows = ref([])
 const categories = ref([])
 const saving = ref(false)
 const saveError = ref('')
+const depOnly = ref(false)
+const depTip = ref('')
+const riskItems = ref([])
+const riskChecking = ref(false)
+const riskError = ref('')
+const riskApplying = ref(false)
+const applyingRuleIds = ref([])
+let riskTimer = null
+let riskSeq = 0
 
 const showAdd = ref(false)
 const addError = ref('')
@@ -349,10 +424,20 @@ const weightValid = computed(() => {
   return Number.isFinite(n) && n >= 0.01 && n <= 20.0001
 })
 
+const dependencyRows = computed(() => rows.value.filter((r) => r.source === 'DEPENDENCY'))
+const depParents = computed(() => {
+  const names = []
+  for (const row of dependencyRows.value) {
+    if (row.parentName && !names.includes(row.parentName)) names.push(row.parentName)
+  }
+  return names.join('、')
+})
+const visibleRows = computed(() => (depOnly.value ? dependencyRows.value : rows.value))
+
 const groups = computed(() => {
   const result = []
   const map = new Map()
-  for (const row of rows.value) {
+  for (const row of visibleRows.value) {
     if (!map.has(row.category)) {
       const group = { category: row.category, items: [] }
       map.set(row.category, group)
@@ -383,13 +468,159 @@ const projectedOverweight = computed(() => {
 
 function applyPreview(data) {
   preview.value = data
+  depOnly.value = false
+  depTip.value = ''
+  riskError.value = ''
+  riskApplying.value = false
+  applyingRuleIds.value = []
+  riskItems.value = (data.riskItems || []).map((r) => ({ ...r }))
   rows.value = (data.items || []).map((item) => ({
     ...item,
+    parentName: item.parentName || '',
     note: item.note || '',
     checked: Boolean(item.selected),
     quantity: Number(item.quantity) || 1,
     quantity0: Number(item.quantity) || 1,
   }))
+}
+
+function dependentsOf(row) {
+  if (!row || row.itemId == null) return []
+  return rows.value.filter((r) => r !== row && r.source === 'DEPENDENCY'
+    && r.parentItemId != null && Number(r.parentItemId) === Number(row.itemId))
+}
+
+function toggleRow(row) {
+  if (row.persisted) return
+  row.checked = !row.checked
+  saveError.value = ''
+  if (!row.checked) {
+    const deps = dependentsOf(row)
+    if (deps.length) {
+      depTip.value = `已取消「${row.name}」，它带入的 ${deps.length} 项依赖（${deps.map((d) => d.name).join('、')}）仍保留在预览中，可单独取消或移除。`
+    }
+  }
+  scheduleRecheck()
+}
+
+function scheduleRecheck() {
+  if (riskTimer) clearTimeout(riskTimer)
+  riskTimer = setTimeout(() => { recheckOmissions() }, 260)
+}
+
+async function recheckOmissions() {
+  if (!trip.value) return
+  const seq = ++riskSeq
+  riskChecking.value = true
+  riskError.value = ''
+  try {
+    const items = rows.value.filter((r) => r.checked).map((r) => ({ name: r.name, category: r.category }))
+    const list = await tripsApi.checkOmissions(tripId.value, items)
+    if (seq !== riskSeq) return
+    riskItems.value = (list || []).map((r) => ({ ...r }))
+  } catch (e) {
+    if (seq !== riskSeq) return
+    riskError.value = e.message || '遗漏检测失败，请稍后重试'
+  } finally {
+    if (seq === riskSeq) riskChecking.value = false
+  }
+}
+
+function isApplyingRule(ruleId) {
+  return applyingRuleIds.value.includes(ruleId)
+}
+
+function itemKey(name, category) {
+  return `${String(name || '').trim().toLowerCase()}|${String(category || '').trim()}`
+}
+
+function handleApplyResult(result) {
+  const applied = result.appliedItems || []
+  if (applied.length) {
+    // apply-omissions 已直接写入 trip_item：在预览列表中补上/更新为“遗漏补充 + 清单已有”，避免重复保存时再次合并数量
+    const risks = riskItems.value.slice()
+    const next = rows.value.slice()
+    for (const a of applied) {
+      const risk = risks.find((r) => r.ruleId === a.ruleId) || {}
+      const key = itemKey(a.itemName, a.category)
+      const idx = next.findIndex((r) => itemKey(r.name, r.category) === key)
+      if (idx > -1) {
+        const old = next[idx]
+        next[idx] = {
+          ...old,
+          source: 'OMISSION',
+          checked: false,
+          exists: true,
+          existingQuantity: a.created ? 1 : (Number(old.existingQuantity) || 1),
+          persisted: true,
+        }
+      } else {
+        next.push({
+          key: 'omission-' + a.ruleId,
+          itemId: risk.itemId == null ? null : risk.itemId,
+          name: a.itemName,
+          category: a.category,
+          quantity: 1,
+          quantity0: 1,
+          weight: Number(risk.weight || 0),
+          essential: false,
+          selected: false,
+          checked: false,
+          downweighted: false,
+          exists: true,
+          existingQuantity: 1,
+          source: 'OMISSION',
+          parentItemId: null,
+          parentName: '',
+          parentRef: null,
+          depth: 0,
+          persisted: true,
+          reason: `已按遗漏规则「${risk.ruleName || a.itemName}」补充到清单，可在工作台继续调整`,
+          note: risk.message ? `补充原因：${risk.message}` : '',
+        })
+      }
+    }
+    rows.value = next
+    if (depOnly.value && !dependencyRows.value.length) depOnly.value = false
+  }
+  const appliedIds = new Set(result.appliedRuleIds || [])
+  riskItems.value = riskItems.value.filter((r) => !appliedIds.has(r.ruleId))
+  const parts = []
+  if (result.createdCount > 0) parts.push(`新增 ${result.createdCount} 项`)
+  if (result.skippedCount > 0) parts.push(`${result.skippedCount} 项清单中已有`)
+  toast.success(`已补充到清单（来源：遗漏补充）：${parts.join('，') || '没有变化'}；可在清单工作台查看`)
+}
+
+async function applyRisk(risk) {
+  if (riskApplying.value || isApplyingRule(risk.ruleId)) return
+  applyingRuleIds.value = [...applyingRuleIds.value, risk.ruleId]
+  try {
+    const result = await tripsApi.applyOmissions(tripId.value, {
+      riskItems: [{ ruleId: risk.ruleId, itemName: risk.itemName, category: risk.category }],
+    })
+    handleApplyResult(result)
+  } catch (e) {
+    riskError.value = e.message || '补充遗漏项失败，请稍后重试'
+    if (e.status === 400 || e.status === 404 || e.status === 409) scheduleRecheck()
+  } finally {
+    applyingRuleIds.value = applyingRuleIds.value.filter((id) => id !== risk.ruleId)
+  }
+}
+
+async function applyAllRisks() {
+  if (riskApplying.value || !riskItems.value.length) return
+  riskApplying.value = true
+  try {
+    const result = await tripsApi.applyOmissions(tripId.value, {
+      ruleIds: riskItems.value.map((r) => r.ruleId),
+    })
+    handleApplyResult(result)
+  } catch (e) {
+    riskError.value = e.message || '批量补充遗漏项失败，请稍后重试'
+    scheduleRecheck()
+  } finally {
+    riskApplying.value = false
+  }
 }
 
 async function generate() {
@@ -412,6 +643,7 @@ async function generate() {
 function clearSelection() {
   rows.value.forEach((row) => { row.checked = false })
   saveError.value = ''
+  scheduleRecheck()
 }
 
 function changeQty(row, delta) {
@@ -425,8 +657,15 @@ function normalizeQty(row) {
 }
 
 function removeRow(key) {
+  const target = rows.value.find((r) => r.key === key)
+  const deps = target ? dependentsOf(target) : []
   rows.value = rows.value.filter((r) => r.key !== key)
   saveError.value = ''
+  if (depOnly.value && !dependencyRows.value.length) depOnly.value = false
+  if (deps.length) {
+    depTip.value = `已移除「${target.name}」，它带入的 ${deps.length} 项依赖（${deps.map((d) => d.name).join('、')}）仍保留在预览中，可单独取消或移除。`
+  }
+  scheduleRecheck()
 }
 
 function openAdd() {
@@ -507,12 +746,13 @@ function submitAdd() {
   addForm.weight = ''
   addForm.note = ''
   showAdd.value = false
+  scheduleRecheck()
 }
 
 async function save() {
   if (saving.value) return
   saveError.value = ''
-  const chosen = rows.value.filter((r) => r.checked)
+  const chosen = rows.value.filter((r) => r.checked && !r.persisted)
   if (rows.value.length === 0) {
     saveError.value = '预览中没有可加入清单的物品，请先添加物品或恢复默认建议'
     return
@@ -521,7 +761,7 @@ async function save() {
     saveError.value = '请先勾选至少一项要加入清单的物品；如果都不需要，可点“取消，暂不保存”'
     return
   }
-  const ALLOWED = ['USER_DEFAULT', 'RULE', 'TEMPLATE', 'MANUAL']
+  const ALLOWED = ['USER_DEFAULT', 'RULE', 'TEMPLATE', 'MANUAL', 'DEPENDENCY', 'OMISSION']
   const items = chosen.map((row) => {
     const normalizedQty = Math.max(1, Math.min(99, Math.round(Number(row.quantity) || 1)))
     const normalizedWeight = Math.max(0.01, Math.min(20, Math.round(Number(row.weight || 0.01) * 100) / 100))
@@ -537,6 +777,8 @@ async function save() {
       weight: normalizedWeight,
       source,
       note,
+      parentItemId: source === 'DEPENDENCY' ? row.parentItemId : null,
+      parentName: source === 'DEPENDENCY' ? (row.parentName || '') : '',
     }
   })
   saving.value = true
@@ -554,6 +796,10 @@ async function save() {
     saving.value = false
   }
 }
+
+onBeforeUnmount(() => {
+  if (riskTimer) clearTimeout(riskTimer)
+})
 
 onMounted(async () => {
   const catPromise = categoriesApi.list().then((list) => { categories.value = list || [] }).catch(() => { categories.value = [] })
@@ -721,6 +967,178 @@ onMounted(async () => {
 
 .tp-banner {
   margin-top: 12px;
+}
+
+.risk-panel {
+  margin-top: 12px;
+  padding: 13px 16px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+}
+
+.risk-panel.has {
+  border-color: var(--amber-line);
+  background: var(--surface-warm);
+}
+
+.risk-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.risk-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.risk-title svg {
+  color: var(--muted);
+}
+
+.risk-panel.has .risk-title svg {
+  color: var(--amber);
+}
+
+.risk-title strong {
+  font-weight: 600;
+}
+
+.risk-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.risk-status.risk-count {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.risk-status.risk-fail {
+  color: var(--danger);
+}
+
+.risk-desc {
+  margin-top: 5px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--faint);
+}
+
+.risk-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--danger-line);
+  border-radius: 8px;
+  background: var(--danger-soft);
+  font-size: 12.5px;
+  color: var(--danger);
+}
+
+.risk-error .link-btn {
+  flex-shrink: 0;
+  color: var(--danger);
+}
+
+.risk-list {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.risk-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.risk-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.risk-main {
+  min-width: 0;
+}
+
+.risk-row-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+}
+
+.risk-level {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.risk-level.high {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.risk-level.medium {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.risk-row-head strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.risk-cat,
+.risk-rule {
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.risk-msg {
+  margin-top: 3px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ink-2);
+}
+
+.risk-apply {
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .risk-row {
+    flex-wrap: wrap;
+  }
+
+  .risk-apply {
+    margin-left: auto;
+  }
 }
 
 .tp-banner strong {
@@ -1026,6 +1444,81 @@ onMounted(async () => {
 .pv-badge.exists {
   background: #ebeff0;
   color: var(--muted);
+}
+
+.pv-badge.dep {
+  background: #e7eef4;
+  color: #2f5a7a;
+}
+
+.pv-badge.omission {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.pv-from {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.pv-filter-btn {
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.pv-filter-btn.on {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.dep-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 12px 16px 0;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-soft);
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.dep-bar strong {
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.dep-tip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 8px 16px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--amber-line);
+  border-radius: 9px;
+  background: var(--amber-soft);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+
+.dep-tip .link-btn {
+  flex-shrink: 0;
+  font-size: 12.5px;
+  color: var(--amber);
 }
 
 .pv-reason {

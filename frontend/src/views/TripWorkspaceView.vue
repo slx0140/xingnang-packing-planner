@@ -235,6 +235,14 @@
               <span>模板复用</span>
               <strong class="num">{{ sourceCounts.TEMPLATE }}</strong>
             </div>
+            <div v-if="sourceCounts.DEPENDENCY > 0" class="source-row">
+              <span>套装依赖</span>
+              <strong class="num">{{ sourceCounts.DEPENDENCY }}</strong>
+            </div>
+            <div v-if="sourceCounts.OMISSION > 0" class="source-row">
+              <span>遗漏补充</span>
+              <strong class="num">{{ sourceCounts.OMISSION }}</strong>
+            </div>
             <p class="side-summary-note">重量按“单件 × 数量”估算，是否超重以实际称重为准。</p>
           </div>
         </aside>
@@ -332,6 +340,7 @@
                   <span v-if="item.essential" class="tag tag-amber">必需品</span>
                   <span class="item-cat"><CategoryIcon :name="item.category" :size="13" />{{ item.category }}</span>
                   <span class="item-source">{{ SOURCE_LABEL[item.source] || '手动添加' }}</span>
+                  <span v-if="item.parentName" class="item-parent">来自「{{ item.parentName }}」套装依赖</span>
                 </div>
 
                 <div v-if="editingNoteId === item.id" class="note-editor">
@@ -362,9 +371,27 @@
               </div>
 
               <div class="item-right">
-                <div class="item-weight">
-                  <strong class="num">{{ fmtWeight(Number(item.weight) * Number(item.quantity)) }}</strong>
-                  <small class="num">{{ fmtWeight(item.weight) }} × {{ item.quantity }}</small>
+                <div class="item-weight" :class="{ editing: editingWeightId === item.id }">
+                  <div v-if="editingWeightId === item.id" class="weight-editor">
+                    <input
+                      v-model="weightDraft"
+                      class="input weight-input"
+                      type="number"
+                      min="0.01"
+                      max="20"
+                      step="0.01"
+                      :aria-label="`${item.name}单件重量`"
+                      @keyup.enter="saveWeight(item)"
+                      @keyup.esc="cancelEditWeight"
+                    />
+                    <span class="weight-unit">kg</span>
+                    <button type="button" class="btn btn-sm btn-primary" :disabled="isPending(item.id)" @click="saveWeight(item)">保存</button>
+                    <button type="button" class="btn btn-sm btn-ghost" :disabled="isPending(item.id)" @click="cancelEditWeight">取消</button>
+                  </div>
+                  <template v-else>
+                    <strong class="num">{{ fmtWeight(Number(item.weight) * Number(item.quantity)) }}</strong>
+                    <small class="num">{{ fmtWeight(item.weight) }} × {{ item.quantity }}<button v-if="!isCompleted" type="button" class="weight-edit-btn" title="修改单件重量" :disabled="isPending(item.id)" @click="startEditWeight(item)">改重</button></small>
+                  </template>
                 </div>
 
                 <div v-if="!isCompleted" class="qty-control item-qty">
@@ -497,6 +524,8 @@ const showApplyTemplate = ref(false)
 const showSaveTemplate = ref(false)
 const editingNoteId = ref(null)
 const noteDraft = ref('')
+const editingWeightId = ref(null)
+const weightDraft = ref('')
 const copying = ref(false)
 const packingMode = ref(false)
 const packingItems = ref([])
@@ -532,7 +561,7 @@ const quickOptions = computed(() => [
 ])
 
 const sourceCounts = computed(() => {
-  const counts = { RULE: 0, MANUAL: 0, TEMPLATE: 0, USER_DEFAULT: 0 }
+  const counts = { RULE: 0, MANUAL: 0, TEMPLATE: 0, USER_DEFAULT: 0, DEPENDENCY: 0, OMISSION: 0 }
   for (const item of allItems.value) {
     if (counts[item.source] !== undefined) counts[item.source] += 1
     else counts.MANUAL += 1
@@ -662,6 +691,7 @@ async function loadAll(silent = false) {
     if (silent) {
       // 静默刷新时保持滚动位置与筛选状态
       editingNoteId.value = null
+      editingWeightId.value = null
     }
     if (silent && packingMode.value) {
       try {
@@ -809,6 +839,45 @@ async function saveNote(item) {
   }
 }
 
+function startEditWeight(item) {
+  if (isPending(item.id)) return
+  editingWeightId.value = item.id
+  weightDraft.value = String(item.weight)
+}
+
+function cancelEditWeight() {
+  editingWeightId.value = null
+  weightDraft.value = ''
+}
+
+async function saveWeight(item) {
+  if (isPending(item.id)) return
+  const raw = String(weightDraft.value == null ? '' : weightDraft.value).trim()
+  const n = Number(raw)
+  if (!raw || !Number.isFinite(n) || n < 0.01 || n > 20) {
+    toast.error('单件重量需在 0.01kg 到 20kg 之间')
+    return
+  }
+  const target = Math.round(n * 100) / 100
+  if (Math.abs(target - Number(item.weight)) < 0.0001) {
+    cancelEditWeight()
+    return
+  }
+  setPending(item.id, true)
+  try {
+    const updated = await tripItemsApi.update(item.id, { weight: target })
+    replaceItem(updated)
+    replacePackingItem(updated)
+    await refreshSummary()
+    cancelEditWeight()
+    toast.success('单件重量已更新')
+  } catch (e) {
+    toast.error(e.message || '更新单件重量失败')
+  } finally {
+    setPending(item.id, false)
+  }
+}
+
 async function deleteItem(item) {
   if (isCompleted.value || isPending(item.id)) return
   const ok = await confirmDialog({
@@ -824,6 +893,7 @@ async function deleteItem(item) {
     allItems.value = allItems.value.filter((i) => i.id !== item.id)
     packingItems.value = packingItems.value.filter((i) => i.id !== item.id)
     if (editingNoteId.value === item.id) cancelEditNote()
+    if (editingWeightId.value === item.id) cancelEditWeight()
     await refreshSummary()
     toast.success(`已移除「${item.name}」`)
   } catch (e) {
@@ -1684,6 +1754,11 @@ onMounted(async () => {
   white-space: nowrap;
 }
 
+.item-parent {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
 .item-source {
   font-size: 11.5px;
   color: #a6b2ad;
@@ -1774,6 +1849,51 @@ onMounted(async () => {
   font-size: 11px;
   color: var(--faint);
   white-space: nowrap;
+}
+
+.item-weight.editing {
+  min-width: 240px;
+}
+
+.weight-editor {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.weight-editor .btn {
+  flex-shrink: 0;
+  height: 30px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.weight-input {
+  width: 68px;
+  height: 30px;
+  padding: 0 6px;
+  font-size: 12.5px;
+  text-align: right;
+}
+
+.weight-unit {
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.weight-edit-btn {
+  margin-left: 4px;
+  padding: 0 3px;
+  font-size: 11px;
+  color: #9ba8a3;
+  border-radius: 3px;
+  vertical-align: baseline;
+  transition: all 0.14s ease;
+}
+
+.weight-edit-btn:hover {
+  background: var(--primary-soft);
+  color: var(--primary);
 }
 
 .item-qty {
