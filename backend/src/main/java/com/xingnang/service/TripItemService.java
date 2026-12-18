@@ -317,7 +317,8 @@ public class TripItemService {
                 entity.setWeight(tplItem.getWeight());
                 entity.setPacked(0);
                 entity.setSource("TEMPLATE");
-                entity.setUsedFlag(1);
+                // 与批量保存 / 复制旅行统一：新加入清单项 used_flag=0，行程结束进入复盘时统一重置
+                entity.setUsedFlag(0);
                 entity.setNote("");
                 tripItemMapper.insert(entity);
                 created++;

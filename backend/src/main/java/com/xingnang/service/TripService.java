@@ -15,6 +15,7 @@ import com.xingnang.vo.DashboardVO;
 import com.xingnang.vo.GeneratePreviewVO;
 import com.xingnang.vo.ReviewVO;
 import com.xingnang.vo.TemplateVO;
+import com.xingnang.vo.TripCopyVO;
 import com.xingnang.vo.TripItemVO;
 import com.xingnang.vo.TripSummaryVO;
 import com.xingnang.vo.TripVO;
@@ -31,6 +32,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 @Service
@@ -104,9 +106,9 @@ public class TripService {
         if (!VALID_STATUS.contains(newStatus)) {
             throw new BizException(400, "不支持的旅行状态");
         }
-        boolean placeChanged = !trip.getDestination().equals(request.getDestination().trim())
-                || !trip.getStartDate().equals(request.getStartDate())
-                || !trip.getEndDate().equals(request.getEndDate());
+        boolean placeChanged = !Objects.equals(trip.getDestination(), request.getDestination().trim())
+                || !Objects.equals(trip.getStartDate(), request.getStartDate())
+                || !Objects.equals(trip.getEndDate(), request.getEndDate());
         applyRequest(trip, request);
         trip.setStatus(newStatus);
         if (placeChanged) {
@@ -128,6 +130,69 @@ public class TripService {
         tripMapper.deleteById(tripId);
     }
 
+    /**
+     * 复制历史旅行为新旅行：保留目的地、活动标签、交通方式与预算，标题追加“（副本）”；
+     * 日期置空由用户重填，清单项全部复制但 packed=0、used_flag=0，可继续编辑。
+     */
+    @Transactional
+    public TripCopyVO copy(Long tripId, Long userId) {
+        Trip source = guard.requireTrip(tripId, userId);
+        Trip copy = new Trip();
+        copy.setUserId(userId);
+        copy.setTitle(copyTitle(source.getTitle()));
+        copy.setDestination(source.getDestination());
+        copy.setTransport(source.getTransport());
+        copy.setActivities(source.getActivities());
+        copy.setBudgetWeight(source.getBudgetWeight());
+        copy.setStatus("PLANNING");
+        copy.setStartDate(null);
+        copy.setEndDate(null);
+        copy.setWeatherText(null);
+        copy.setWeatherTemp(null);
+        tripMapper.insert(copy);
+
+        List<TripItemVO> sourceItems = tripItemMapper.selectVOByTrip(tripId, null, null, null, null);
+        int copied = 0;
+        for (TripItemVO old : sourceItems) {
+            TripItem item = new TripItem();
+            item.setTripId(copy.getId());
+            item.setItemId(old.getItemId());
+            item.setName(old.getName());
+            item.setCategory(old.getCategory());
+            item.setQuantity(old.getQuantity() == null || old.getQuantity() < 1 ? 1 : old.getQuantity());
+            item.setWeight(old.getWeight());
+            item.setPacked(0);
+            String sourceType = old.getSource() == null || old.getSource().trim().isEmpty()
+                    ? "MANUAL" : old.getSource().trim().toUpperCase();
+            item.setSource(sourceType);
+            item.setUsedFlag(0);
+            item.setNote(old.getNote() == null ? "" : old.getNote());
+            tripItemMapper.insert(item);
+            copied++;
+        }
+
+        TripCopyVO vo = new TripCopyVO();
+        vo.setId(copy.getId());
+        vo.setSourceTripId(source.getId());
+        vo.setTitle(copy.getTitle());
+        vo.setCopiedCount(copied);
+        vo.setNeedsSchedule(true);
+        return vo;
+    }
+
+    private String copyTitle(String sourceTitle) {
+        String base = sourceTitle == null ? "旅行" : sourceTitle.trim();
+        String suffix = "（副本）";
+        if (base.isEmpty()) {
+            base = "旅行";
+        }
+        int max = 60 - suffix.length();
+        if (base.length() > max) {
+            base = base.substring(0, max);
+        }
+        return base + suffix;
+    }
+
     public TripSummaryVO summary(Long tripId, Long userId) {
         return tripItemService.getSummary(tripId, userId);
     }
@@ -137,7 +202,14 @@ public class TripService {
         if ("COMPLETED".equals(trip.getStatus())) {
             throw new BizException(400, "行程已结束，不能再生成清单；如需修改请先重新开启打包");
         }
+        requireSchedule(trip);
         return ruleEngineService.generate(trip, userId);
+    }
+
+    private void requireSchedule(Trip trip) {
+        if (trip.getStartDate() == null || trip.getEndDate() == null) {
+            throw new BizException(400, "请先补充出发和返程日期，再生成清单或获取天气");
+        }
     }
 
     public BatchResultVO batchSave(Long tripId, Long userId, PreviewBatchRequest request) {
@@ -165,6 +237,7 @@ public class TripService {
 
     public WeatherVO weather(Long tripId, Long userId) {
         Trip trip = guard.requireTrip(tripId, userId);
+        requireSchedule(trip);
         WeatherVO weather = weatherService.resolve(trip);
         boolean live = Boolean.TRUE.equals(weather.getLive());
         tripMapper.updateWeather(tripId, live ? weather.getText() : null,
@@ -245,6 +318,7 @@ public class TripService {
         vo.setWeatherText(trip.getWeatherText());
         vo.setWeatherTemp(trip.getWeatherTemp());
         vo.setCreatedAt(trip.getCreatedAt());
+        vo.setDaysUntilStart(daysUntilStart(trip));
         vo.setItemCount(summary.getTotalCount());
         vo.setPackedCount(summary.getPackedCount());
         vo.setTotalWeight(summary.getTotalWeight());
@@ -258,12 +332,22 @@ public class TripService {
         return vo;
     }
 
-    private int daysOf(Trip trip) {
+    private Integer daysOf(Trip trip) {
         if (trip.getStartDate() == null || trip.getEndDate() == null) {
-            return 1;
+            return null;
         }
         long days = ChronoUnit.DAYS.between(trip.getStartDate(), trip.getEndDate()) + 1;
         return (int) Math.max(days, 1);
+    }
+
+    /**
+     * 出发倒计时（天）：无日期或已完成返回 null；行程进行中为负数，由前端结合结束日期展示“第几天”。
+     */
+    private Integer daysUntilStart(Trip trip) {
+        if (trip.getStartDate() == null || "COMPLETED".equals(trip.getStatus())) {
+            return null;
+        }
+        return (int) ChronoUnit.DAYS.between(LocalDate.now(), trip.getStartDate());
     }
 
     private void validateRequest(TripRequest request) {

@@ -23,6 +23,8 @@ public class TripVO {
     private String weatherText;
     private String weatherTemp;
     private LocalDateTime createdAt;
+    /** 距出发天数（服务端按 today → start_date 计算）：无日期或已结束为 null，行程中可为负数 */
+    private Integer daysUntilStart;
 
     private Integer itemCount;
     private Integer packedCount;

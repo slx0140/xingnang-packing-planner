@@ -4,6 +4,7 @@ import com.xingnang.entity.Item;
 import com.xingnang.entity.Trip;
 import com.xingnang.entity.TripItem;
 import com.xingnang.entity.UserItem;
+import com.xingnang.exception.BizException;
 import com.xingnang.mapper.ItemMapper;
 import com.xingnang.mapper.TripItemMapper;
 import com.xingnang.mapper.TripMapper;
@@ -57,6 +58,9 @@ public class RuleEngineService {
     private WeatherService weatherService;
 
     public GeneratePreviewVO generate(Trip trip, Long userId) {
+        if (trip.getStartDate() == null || trip.getEndDate() == null) {
+            throw new BizException(400, "请先补充出发和返程日期，再生成清单");
+        }
         int days = (int) ChronoUnit.DAYS.between(trip.getStartDate(), trip.getEndDate()) + 1;
         if (days < 1) {
             days = 1;

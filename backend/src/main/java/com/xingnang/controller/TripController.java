@@ -14,6 +14,7 @@ import com.xingnang.vo.BatchResultVO;
 import com.xingnang.vo.GeneratePreviewVO;
 import com.xingnang.vo.ReviewVO;
 import com.xingnang.vo.TemplateVO;
+import com.xingnang.vo.TripCopyVO;
 import com.xingnang.vo.TripItemVO;
 import com.xingnang.vo.TripSummaryVO;
 import com.xingnang.vo.TripVO;
@@ -72,6 +73,11 @@ public class TripController {
     public Result<Void> delete(@PathVariable Long id) {
         tripService.delete(id, UserContext.userId());
         return Result.success();
+    }
+
+    @PostMapping("/{id}/copy")
+    public Result<TripCopyVO> copy(@PathVariable Long id) {
+        return Result.success(tripService.copy(id, UserContext.userId()));
     }
 
     @PostMapping("/{id}/generate-items")

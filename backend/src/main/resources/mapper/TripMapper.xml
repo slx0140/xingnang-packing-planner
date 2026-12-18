@@ -18,6 +18,7 @@
         FROM trip t
         <include refid="listWhere"/>
         ORDER BY FIELD(t.status, 'PACKING', 'PLANNING', 'COMPLETED'),
+                 CASE WHEN t.status != 'COMPLETED' AND t.start_date IS NULL THEN 1 ELSE 0 END ASC,
                  CASE WHEN t.status = 'COMPLETED' THEN t.end_date END DESC,
                  CASE WHEN t.status = 'COMPLETED' THEN NULL ELSE t.start_date END ASC,
                  t.id DESC
