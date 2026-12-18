@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xingnang.mapper.ItemMapper">
+
+    <sql id="listWhere">
+        WHERE (i.is_public = 1 OR #{includePrivate} = 1)
+        <if test="keyword != null and keyword != ''">
+            AND i.name LIKE CONCAT('%', #{keyword}, '%')
+        </if>
+        <if test="categoryId != null">
+            AND i.category_id = #{categoryId}
+        </if>
+        <if test="essential != null">
+            AND i.essential = #{essential}
+        </if>
+        <if test="season != null and season != ''">
+            AND (FIND_IN_SET(#{season}, i.season_tags) &gt; 0 OR FIND_IN_SET('通用', i.season_tags) &gt; 0)
+        </if>
+        <if test="activity != null and activity != ''">
+            AND (FIND_IN_SET(#{activity}, i.activity_tags) &gt; 0 OR FIND_IN_SET('通用', i.activity_tags) &gt; 0)
+        </if>
+    </sql>
+
+    <select id="selectList" resultType="com.xingnang.entity.Item">
+        SELECT i.id, i.name, i.category_id, i.default_weight, i.essential,
+               i.season_tags, i.activity_tags, i.is_public, i.created_by, i.created_at,
+               c.name AS category_name, c.sort_order AS category_sort
+        FROM item i
+        JOIN category c ON c.id = i.category_id
+        <include refid="listWhere"/>
+        ORDER BY c.sort_order ASC, i.id ASC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="countList" resultType="long">
+        SELECT COUNT(*)
+        FROM item i
+        JOIN category c ON c.id = i.category_id
+        <include refid="listWhere"/>
+    </select>
+
+    <select id="findById" resultType="com.xingnang.entity.Item">
+        SELECT i.id, i.name, i.category_id, i.default_weight, i.essential,
+               i.season_tags, i.activity_tags, i.is_public, i.created_by, i.created_at,
+               c.name AS category_name, c.sort_order AS category_sort
+        FROM item i
+        JOIN category c ON c.id = i.category_id
+        WHERE i.id = #{id}
+    </select>
+
+    <select id="findByName" resultType="com.xingnang.entity.Item">
+        SELECT i.id, i.name, i.category_id, i.default_weight, i.essential,
+               i.season_tags, i.activity_tags, i.is_public, i.created_by, i.created_at,
+               c.name AS category_name, c.sort_order AS category_sort
+        FROM item i
+        JOIN category c ON c.id = i.category_id
+        WHERE i.name = #{name}
+        LIMIT 1
+    </select>
+
+    <select id="selectAllPublic" resultType="com.xingnang.entity.Item">
+        SELECT i.id, i.name, i.category_id, i.default_weight, i.essential,
+               i.season_tags, i.activity_tags, i.is_public, i.created_by, i.created_at,
+               c.name AS category_name, c.sort_order AS category_sort
+        FROM item i
+        JOIN category c ON c.id = i.category_id
+        WHERE i.is_public = 1
+        ORDER BY c.sort_order ASC, i.id ASC
+    </select>
+
+    <insert id="insert" parameterType="com.xingnang.entity.Item" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO item (name, category_id, default_weight, essential, season_tags, activity_tags, is_public, created_by)
+        VALUES (#{name}, #{categoryId}, #{defaultWeight}, #{essential}, #{seasonTags}, #{activityTags}, #{isPublic}, #{createdBy})
+    </insert>
+
+    <update id="update" parameterType="com.xingnang.entity.Item">
+        UPDATE item
+        SET name = #{name},
+            category_id = #{categoryId},
+            default_weight = #{defaultWeight},
+            essential = #{essential},
+            season_tags = #{seasonTags},
+            activity_tags = #{activityTags},
+            is_public = #{isPublic}
+        WHERE id = #{id}
+    </update>
+
+    <delete id="deleteById">
+        DELETE FROM item WHERE id = #{id}
+    </delete>
+
+    <select id="countTripItemRefs" resultType="int">
+        SELECT COUNT(*) FROM trip_item WHERE item_id = #{itemId}
+    </select>
+
+    <select id="countTemplateItemRefs" resultType="int">
+        SELECT COUNT(*) FROM template_item WHERE item_id = #{itemId}
+    </select>
+</mapper>

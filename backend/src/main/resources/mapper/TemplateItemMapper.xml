@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xingnang.mapper.TemplateItemMapper">
+
+    <select id="selectByTemplateId" resultType="com.xingnang.entity.TemplateItem">
+        SELECT ti.id, ti.template_id, ti.item_id, ti.name, ti.category, ti.quantity, ti.weight
+        FROM template_item ti
+        LEFT JOIN category c ON c.name = ti.category
+        WHERE ti.template_id = #{templateId}
+        ORDER BY c.sort_order IS NULL, c.sort_order ASC, ti.id ASC
+    </select>
+
+    <insert id="insert" parameterType="com.xingnang.entity.TemplateItem" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO template_item (template_id, item_id, name, category, quantity, weight)
+        VALUES (#{templateId}, #{itemId}, #{name}, #{category}, #{quantity}, #{weight})
+    </insert>
+
+    <delete id="deleteByTemplateId">
+        DELETE FROM template_item WHERE template_id = #{templateId}
+    </delete>
+
+    <select id="countByItemId" resultType="int">
+        SELECT COUNT(*) FROM template_item WHERE item_id = #{itemId}
+    </select>
+</mapper>

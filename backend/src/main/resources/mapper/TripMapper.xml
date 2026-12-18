@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xingnang.mapper.TripMapper">
+
+    <sql id="listWhere">
+        WHERE t.user_id = #{userId}
+        <if test="status != null and status != ''">
+            AND t.status = #{status}
+        </if>
+        <if test="keyword != null and keyword != ''">
+            AND (t.title LIKE CONCAT('%', #{keyword}, '%') OR t.destination LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+    </sql>
+
+    <select id="selectByUser" resultType="com.xingnang.entity.Trip">
+        SELECT t.id, t.user_id, t.title, t.destination, t.start_date, t.end_date, t.transport,
+               t.activities, t.budget_weight, t.status, t.weather_text, t.weather_temp, t.created_at
+        FROM trip t
+        <include refid="listWhere"/>
+        ORDER BY FIELD(t.status, 'PACKING', 'PLANNING', 'COMPLETED'),
+                 CASE WHEN t.status = 'COMPLETED' THEN t.end_date END DESC,
+                 CASE WHEN t.status = 'COMPLETED' THEN NULL ELSE t.start_date END ASC,
+                 t.id DESC
+        <if test="offset != null and limit != null">
+            LIMIT #{offset}, #{limit}
+        </if>
+    </select>
+
+    <select id="countByUser" resultType="long">
+        SELECT COUNT(*)
+        FROM trip t
+        <include refid="listWhere"/>
+    </select>
+
+    <select id="findById" resultType="com.xingnang.entity.Trip">
+        SELECT id, user_id, title, destination, start_date, end_date, transport,
+               activities, budget_weight, status, weather_text, weather_temp, created_at
+        FROM trip
+        WHERE id = #{id}
+    </select>
+
+    <insert id="insert" parameterType="com.xingnang.entity.Trip" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO trip (user_id, title, destination, start_date, end_date, transport, activities,
+                          budget_weight, status, weather_text, weather_temp)
+        VALUES (#{userId}, #{title}, #{destination}, #{startDate}, #{endDate}, #{transport}, #{activities},
+                #{budgetWeight}, #{status}, #{weatherText}, #{weatherTemp})
+    </insert>
+
+    <update id="update" parameterType="com.xingnang.entity.Trip">
+        UPDATE trip
+        SET title = #{title},
+            destination = #{destination},
+            start_date = #{startDate},
+            end_date = #{endDate},
+            transport = #{transport},
+            activities = #{activities},
+            budget_weight = #{budgetWeight},
+            status = #{status},
+            weather_text = #{weatherText},
+            weather_temp = #{weatherTemp}
+        WHERE id = #{id}
+    </update>
+
+    <delete id="deleteById">
+        DELETE FROM trip WHERE id = #{id}
+    </delete>
+
+    <update id="updateStatus">
+        UPDATE trip SET status = #{status} WHERE id = #{id}
+    </update>
+
+    <update id="updateWeather">
+        UPDATE trip SET weather_text = #{weatherText}, weather_temp = #{weatherTemp} WHERE id = #{id}
+    </update>
+</mapper>

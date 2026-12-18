@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xingnang.mapper.TripItemMapper">
+
+    <sql id="voColumns">
+        ti.id, ti.trip_id, ti.item_id, ti.name, ti.category, ti.quantity, ti.weight,
+        ti.packed, ti.source, ti.used_flag, ti.note, ti.created_at,
+        COALESCE(i.essential, 0) AS essential
+    </sql>
+
+    <select id="selectVOByTrip" resultType="com.xingnang.vo.TripItemVO">
+        SELECT <include refid="voColumns"/>
+        FROM trip_item ti
+        LEFT JOIN item i ON i.id = ti.item_id
+        LEFT JOIN category c ON c.name = ti.category
+        WHERE ti.trip_id = #{tripId}
+        <if test="category != null and category != ''">
+            AND ti.category = #{category}
+        </if>
+        <if test="packed != null">
+            AND ti.packed = #{packed}
+        </if>
+        <if test="essential != null">
+            AND COALESCE(i.essential, 0) = #{essential}
+        </if>
+        <if test="keyword != null and keyword != ''">
+            AND (ti.name LIKE CONCAT('%', #{keyword}, '%') OR ti.note LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        ORDER BY c.sort_order IS NULL, c.sort_order ASC, ti.id ASC
+    </select>
+
+    <select id="selectVOById" resultType="com.xingnang.vo.TripItemVO">
+        SELECT <include refid="voColumns"/>
+        FROM trip_item ti
+        LEFT JOIN item i ON i.id = ti.item_id
+        WHERE ti.id = #{id}
+    </select>
+
+    <select id="findById" resultType="com.xingnang.entity.TripItem">
+        SELECT id, trip_id, item_id, name, category, quantity, weight,
+               packed, source, used_flag, note, created_at
+        FROM trip_item
+        WHERE id = #{id}
+    </select>
+
+    <select id="findByTripAndItemId" resultType="com.xingnang.entity.TripItem">
+        SELECT id, trip_id, item_id, name, category, quantity, weight,
+               packed, source, used_flag, note, created_at
+        FROM trip_item
+        WHERE trip_id = #{tripId} AND item_id = #{itemId}
+        LIMIT 1
+    </select>
+
+    <select id="findByTripAndNameAndCategory" resultType="com.xingnang.entity.TripItem">
+        SELECT id, trip_id, item_id, name, category, quantity, weight,
+               packed, source, used_flag, note, created_at
+        FROM trip_item
+        WHERE trip_id = #{tripId} AND name = #{name} AND category = #{category}
+        LIMIT 1
+    </select>
+
+    <insert id="insert" parameterType="com.xingnang.entity.TripItem" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO trip_item (trip_id, item_id, name, category, quantity, weight, packed, source, used_flag, note)
+        VALUES (#{tripId}, #{itemId}, #{name}, #{category}, #{quantity}, #{weight}, #{packed}, #{source}, #{usedFlag}, #{note})
+    </insert>
+
+    <update id="update" parameterType="com.xingnang.entity.TripItem">
+        UPDATE trip_item
+        <set>
+            <if test="itemId != null">item_id = #{itemId},</if>
+            <if test="name != null">name = #{name},</if>
+            <if test="category != null">category = #{category},</if>
+            <if test="quantity != null">quantity = #{quantity},</if>
+            <if test="weight != null">weight = #{weight},</if>
+            <if test="packed != null">packed = #{packed},</if>
+            <if test="source != null">source = #{source},</if>
+            <if test="usedFlag != null">used_flag = #{usedFlag},</if>
+            <if test="note != null">note = #{note},</if>
+        </set>
+        WHERE id = #{id}
+    </update>
+
+    <update id="updateUsedFlag">
+        UPDATE trip_item SET used_flag = #{usedFlag} WHERE id = #{id}
+    </update>
+
+    <update id="resetUsedFlags">
+        UPDATE trip_item SET used_flag = 1 WHERE trip_id = #{tripId}
+    </update>
+
+    <delete id="deleteById">
+        DELETE FROM trip_item WHERE id = #{id}
+    </delete>
+
+    <select id="selectSummary" resultType="com.xingnang.vo.TripSummaryVO">
+        SELECT COUNT(ti.id) AS total_count,
+               COALESCE(SUM(CASE WHEN ti.packed = 1 THEN 1 ELSE 0 END), 0) AS packed_count,
+               COALESCE(SUM(CASE WHEN ti.packed = 0 THEN 1 ELSE 0 END), 0) AS unpacked_count,
+               COALESCE(SUM(CASE WHEN COALESCE(i.essential, 0) = 1 THEN 1 ELSE 0 END), 0) AS essential_count,
+               COALESCE(SUM(CASE WHEN ti.packed = 0 AND COALESCE(i.essential, 0) = 1 THEN 1 ELSE 0 END), 0) AS essential_unpacked_count,
+               COALESCE(SUM(ti.weight * ti.quantity), 0) AS total_weight,
+               COALESCE(SUM(CASE WHEN ti.used_flag = 0 THEN 1 ELSE 0 END), 0) AS unused_count,
+               COALESCE(SUM(CASE WHEN ti.used_flag = 0 THEN ti.weight * ti.quantity ELSE 0 END), 0) AS unused_weight
+        FROM trip_item ti
+        LEFT JOIN item i ON i.id = ti.item_id
+        WHERE ti.trip_id = #{tripId}
+    </select>
+
+    <select id="selectEssentialUnpackedNames" resultType="string">
+        SELECT ti.name
+        FROM trip_item ti
+        JOIN item i ON i.id = ti.item_id
+        WHERE ti.trip_id = #{tripId}
+          AND ti.packed = 0
+          AND i.essential = 1
+        ORDER BY ti.id ASC
+    </select>
+
+    <select id="selectCompletedHistory" resultType="map">
+        SELECT t.id AS tripId, t.activities AS activities, ti.item_id AS itemId,
+               ti.name AS name, ti.category AS category, ti.used_flag AS usedFlag
+        FROM trip t
+        JOIN trip_item ti ON ti.trip_id = t.id
+        WHERE t.user_id = #{userId}
+          AND t.status = 'COMPLETED'
+    </select>
+</mapper>

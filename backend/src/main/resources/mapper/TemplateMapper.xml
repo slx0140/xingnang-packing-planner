@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xingnang.mapper.TemplateMapper">
+
+    <select id="selectAccessible" resultType="com.xingnang.entity.Template">
+        SELECT t.id, t.user_id, t.name, t.is_public, t.created_at
+        FROM template t
+        WHERE (t.user_id = #{userId} OR t.is_public = 1)
+        <if test="keyword != null and keyword != ''">
+            AND t.name LIKE CONCAT('%', #{keyword}, '%')
+        </if>
+        ORDER BY (t.user_id = #{userId}) DESC, t.is_public DESC, t.created_at DESC
+    </select>
+
+    <select id="findById" resultType="com.xingnang.entity.Template">
+        SELECT id, user_id, name, is_public, created_at
+        FROM template
+        WHERE id = #{id}
+    </select>
+
+    <select id="findByUserAndName" resultType="com.xingnang.entity.Template">
+        SELECT id, user_id, name, is_public, created_at
+        FROM template
+        WHERE user_id = #{userId} AND name = #{name}
+        LIMIT 1
+    </select>
+
+    <insert id="insert" parameterType="com.xingnang.entity.Template" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO template (user_id, name, is_public)
+        VALUES (#{userId}, #{name}, #{isPublic})
+    </insert>
+
+    <update id="update" parameterType="com.xingnang.entity.Template">
+        UPDATE template
+        SET name = #{name}, is_public = #{isPublic}
+        WHERE id = #{id}
+    </update>
+
+    <delete id="deleteById">
+        DELETE FROM template WHERE id = #{id}
+    </delete>
+</mapper>
