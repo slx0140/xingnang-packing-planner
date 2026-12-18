@@ -16,7 +16,7 @@
 
 系统不是聊天窗口，也不是宣传型首页。打开后就三件事：**这次带什么、装到哪了、上次哪些没用上**。
 
-- 技术栈：Spring Boot 2.7.18（Java 8）+ MyBatis（XML Mapper）+ MySQL 8.0 + JWT；Vue 3 + Vite 6 + vue-router 4 + axios，纯手写 CSS 与 lucide 矢量图标
+- 技术栈：Spring Boot 2.7.18（Java 8）+ MyBatis（XML Mapper）+ MySQL 8.0 + JWT；Vue 3 + Pinia + Vite 6 + vue-router 4 + axios，纯手写 CSS 与 lucide 矢量图标
 - 交付内容：完整前后端源码、可初始化数据库的 SQL 脚本（含演示数据）、一键构建脚本、接口文档、数据库设计说明、结课报告、测试报告
 
 ## 界面预览
@@ -53,6 +53,12 @@ mysql -h127.0.0.1 -P3306 -uroot -p123456 --default-character-set=utf8mb4 < sql/i
 脚本会重建 `xingnang` 库与 7 张表，并写入演示数据（2 个账号、10 个分类、49 件公共物品、3 段演示旅行、2 个模板），末尾输出各表条数用于自检。
 
 > 重复执行脚本即可把数据恢复为初始演示状态。
+>
+> 如果库里已有自己的旅行数据、不想重建，可执行增量脚本升级表结构（保留现有数据）：
+>
+> ```bash
+> mysql -h127.0.0.1 -P3306 -uroot -p123456 --default-character-set=utf8mb4 < sql/upgrade-v2-stage1.sql
+> ```
 
 ### 3. 构建并启动后端
 
@@ -96,7 +102,7 @@ cd ../backend && mvn -q -DskipTests package
 | 普通用户 | `demo` | `123456` | 林晓。已有 3 段演示旅行：「三亚看海 5 日」打包中、「西安 4 日城市漫游」规划中（空清单，用来演示生成预览）、「成都 4 日慢慢逛」已完成（已标 2 件未使用物品，用来演示复盘与降权） |
 | 管理员 | `admin` | `123456` | 周屿。没有个人旅行，可维护公共物品库和公共模板；**不能查看或修改其他用户的旅行** |
 
-登录页提供“点击即可填入”的演示账号卡片。
+登录页提供“点击即可填入”的演示账号卡片。也可以从登录页进入**注册页**创建自己的账号（用户名 3-20 位且唯一、密码 6-20 位、BCrypt 存储），注册成功自动登录，默认普通用户角色；登录后可进入「个人中心」修改姓名、邮箱、手机号与登录密码。
 
 ### 6. 配置项与环境变量
 
@@ -138,7 +144,8 @@ DB_PASSWORD=your_password APP_JWT_SECRET=your_long_random_secret \
 
 | 模块 | 已实现能力 |
 | --- | --- |
-| 登录与鉴权 | 账号密码登录、BCrypt 校验、JWT（HS256）无状态鉴权、拦截器校验、401 自动跳登录并带 `redirect`、侧栏退出登录 |
+| 登录与鉴权 | 账号密码登录、BCrypt 校验、JWT（HS256，载荷含用户 id 与 role）无状态鉴权、拦截器校验（放行 `/api/auth/**`）、401 自动跳登录并带 `redirect`、侧栏退出登录 |
+| 注册与个人中心 | 注册（用户名唯一、两次密码一致校验、手机号/邮箱格式校验）、注册后自动登录；个人中心左侧导航 + 右侧内容：查看与修改姓名 / 邮箱 / 手机号、修改密码（校验原密码，新密码重新 BCrypt 加密）；登录态用 Pinia 管理并持久化，刷新后保持 |
 | 工作台 | 规划中 / 打包中 / 已完成计数、进行中旅行（打包优先）、接下来出发、未打包必需品提醒、最近模板 —— 全部来自 `GET /api/dashboard` |
 | 旅行管理 | 列表（状态 Tab、关键词搜索、分页、按打包优先排序）、新建、编辑、删除；表单校验（名称、目的地、日期顺序、天数 ≤ 30、活动 1~6 个、预算 0.5~50kg） |
 | 清单生成（规则） | 按天数、季节（出发至返程覆盖的月份推导）、交通方式、活动标签匹配公共物品库；必需品始终纳入；输出的是**预览**，确认后才批量写入 |
@@ -161,20 +168,21 @@ DB_PASSWORD=your_password APP_JWT_SECRET=your_long_random_secret \
 │   ├── build.sh                  ← 一键构建（Git Bash / WSL / macOS / Linux）
 │   └── build.ps1                 ← 一键构建（Windows PowerShell）
 ├── sql/
-│   └── init.sql                  ← 建库建表 + 索引 + 外键 + 演示数据 + 条数自检
+│   ├── init.sql                  ← 建库建表 + 索引 + 外键 + 演示数据 + 条数自检（全新库）
+│   └── upgrade-v2-stage1.sql     ← 阶段 1 增量迁移：user 表补 email / phone（保留旧数据）
 ├── backend/
 │   ├── pom.xml
 │   └── src/main/
 │       ├── java/com/xingnang/
 │       │   ├── common/           ← Result、PageResult、LoginUser、UserContext(ThreadLocal)
 │       │   ├── config/           ← WebMvcConfig(拦截器 + CORS)、PasswordConfig(BCrypt)
-│       │   ├── controller/       ← Auth / Trip / TripItem / Item / Category / Template / Dashboard / Spa
+│       │   ├── controller/       ← Auth / Me / Trip / TripItem / Item / Category / Template / Dashboard / Spa
 │       │   ├── dto/              ← 入参对象（Validation 注解）
 │       │   ├── entity/           ← 7 张表对应实体
 │       │   ├── exception/        ← BizException、GlobalExceptionHandler
 │       │   ├── interceptor/      ← JwtInterceptor
 │       │   ├── mapper/           ← MyBatis Mapper 接口
-│       │   ├── service/          ← Auth / Trip / TripItem / Item / Template / RuleEngine / Weather / TripGuard
+│       │   ├── service/          ← Auth（注册/登录/资料/改密）/ Trip / TripItem / Item / Template / RuleEngine / Weather / TripGuard
 │       │   ├── util/             ← JwtUtil、TagUtil、WeightUtil
 │       │   └── vo/               ← 出参对象（TripVO、GeneratePreviewVO 等）
 │       └── resources/
@@ -189,9 +197,9 @@ DB_PASSWORD=your_password APP_JWT_SECRET=your_long_random_secret \
 │       ├── assets/main.css       ← 设计令牌与全局样式
 │       ├── components/           ← 布局、弹窗、各业务 Modal
 │       ├── router/               ← 路由与守卫
-│       ├── store/                ← auth / toast / confirm
+│       ├── store/                ← auth（Pinia，持久化登录态）/ toast / confirm
 │       ├── utils/format.js       ← 常量与日期、重量、状态格式化
-│       ├── views/                ← 9 个页面
+│       ├── views/                ← 11 个页面（含注册页、个人中心）
 │       ├── App.vue / main.js
 ├── docs/
 │   ├── 01-接口文档.md
@@ -213,6 +221,8 @@ DB_PASSWORD=your_password APP_JWT_SECRET=your_long_random_secret \
 - **复盘降权口径**：统计当前用户**已完成**行程中与本次活动标签有交集的记录，按 `item_id`（自定义物品按 `名称 + 分类`）汇总未使用次数，`未使用占比 ≥ 0.5` 才降权，权重 `clamp(1 − 0.5 × 未使用占比 − 0.1 × (未使用次数 − 1), 0.2, 0.9)`；必需品不参与。重新开启打包中的行程暂不计入历史，再次结束会重置复盘标记。
 - **界面“去 AI 味”**：浅灰底 + 深青单主色、无渐变光晕与毛玻璃、无英文眉标与胶囊、无 Emoji 与宣传式首页、无写死统计；登录后直达工作台。已按课程规范 7 类通病逐项复核（见结课报告 6.2 节与测试报告第 8 节）。
 - **异常与响应**：统一 `Result<T>{code, message, data}`，`code = 0` 成功，非 0 与 HTTP 状态码一致；重复添加（409）时 `data` 携带已存在项，前端据此弹“合并数量”确认后带 `merge: true` 重试。
+- **个人中心接口不接受 userId 参数**：`GET /api/me`、`PUT /api/me`、`PUT /api/me/password` 路径和请求体里都没有用户 id，服务端只认 JWT 解析出的 `UserContext.userId()`；因此其他用户即使伪造请求体里的 `id / userId` 也只能改到自己（`docs/04-测试报告.md` 第 9 节有实测）。
+- **注册与密码口径**：用户名唯一索引 `uk_user_username` + 业务层查重（并发由唯一索引兜底返回 409「用户名已存在」）；密码 BCrypt 存储、绝不出现在接口返回中；修改密码必须先 `matches` 校验原密码。
 
 更完整的内容见：
 
@@ -228,6 +238,7 @@ DB_PASSWORD=your_password APP_JWT_SECRET=your_long_random_secret \
 - 天气来自 Open-Meteo 公开接口，只覆盖未来约 15 天且需要能访问外网；演示环境断网或日期超出范围时会看到降级提示，这是预期行为。
 - 重量为按清单估算，页面已提示“是否超重以实际称重为准”；不包含行李箱自重，也不区分托运 / 随身额度。
 - 未实现多人共享清单与自然语言解析（需求中列为 P2、可选）。
+- 修改密码后，旧 Token 在 7 天有效期内仍可使用（无状态 JWT，未做服务端黑名单；如需强制失效需增加 token 版本号或黑名单）。
 - `trip.weather_text / weather_temp` 仅缓存最近一次成功获取的天气，目的地或日期变化后会清空并在下次生成时重新获取。
 
 ---
