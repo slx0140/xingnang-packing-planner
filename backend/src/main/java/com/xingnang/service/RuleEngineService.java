@@ -1,0 +1,524 @@
+package com.xingnang.service;
+
+import com.xingnang.entity.Item;
+import com.xingnang.entity.Trip;
+import com.xingnang.entity.TripItem;
+import com.xingnang.mapper.ItemMapper;
+import com.xingnang.mapper.TripItemMapper;
+import com.xingnang.mapper.TripMapper;
+import com.xingnang.util.TagUtil;
+import com.xingnang.util.WeightUtil;
+import com.xingnang.vo.GeneratePreviewVO;
+import com.xingnang.vo.TripItemVO;
+import com.xingnang.vo.WeatherVO;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * 规则引擎：只生成“预览”，不直接保存清单项。
+ * 规则顺序：公共物品库匹配（必需品 + 季节 ∩ 活动 + 天数数量）→ 天气调整（实时或降级）→ 复盘降权。
+ */
+@Service
+public class RuleEngineService {
+
+    private static final Set<String> WEATHER_SENSITIVE = new HashSet<String>(
+            Arrays.asList("保暖外套", "保暖内衣"));
+
+    @Autowired
+    private ItemMapper itemMapper;
+
+    @Autowired
+    private TripItemMapper tripItemMapper;
+
+    @Autowired
+    private TripMapper tripMapper;
+
+    @Autowired
+    private WeatherService weatherService;
+
+    public GeneratePreviewVO generate(Trip trip, Long userId) {
+        int days = (int) ChronoUnit.DAYS.between(trip.getStartDate(), trip.getEndDate()) + 1;
+        if (days < 1) {
+            days = 1;
+        }
+        List<String> seasons = TagUtil.seasonsOf(trip.getStartDate(), trip.getEndDate());
+        List<String> activities = TagUtil.split(trip.getActivities());
+
+        WeatherVO weather = weatherService.resolve(trip);
+        boolean live = Boolean.TRUE.equals(weather.getLive());
+        String storedTemp = live ? weather.getTempMin() + "~" + weather.getTempMax() + "℃" : null;
+        tripMapper.updateWeather(trip.getId(), live ? weather.getText() : null, storedTemp);
+
+        List<TripItemVO> existingItems = tripItemMapper.selectVOByTrip(trip.getId(), null, null, null, null);
+        Map<Long, TripItemVO> existingByItemId = new HashMap<Long, TripItemVO>();
+        Map<String, TripItemVO> existingByName = new HashMap<String, TripItemVO>();
+        BigDecimal existingWeight = BigDecimal.ZERO;
+        for (TripItemVO item : existingItems) {
+            if (item.getItemId() != null) {
+                existingByItemId.put(item.getItemId(), item);
+            }
+            existingByName.put(nameKey(item.getName(), item.getCategory()), item);
+            existingWeight = existingWeight.add(WeightUtil.multiply(item.getWeight(), item.getQuantity()));
+        }
+        existingWeight = WeightUtil.scale2(existingWeight);
+
+        Map<String, HistoryStat> history = loadHistory(userId, activities);
+
+        List<Item> library = itemMapper.selectAllPublic();
+        Map<String, Item> libraryByName = new LinkedHashMap<String, Item>();
+        Map<String, Integer> categoryOrder = new HashMap<String, Integer>();
+        for (Item item : library) {
+            libraryByName.put(item.getName(), item);
+            if (item.getCategorySort() != null) {
+                categoryOrder.put(item.getCategoryName(), item.getCategorySort());
+            }
+        }
+
+        List<Candidate> candidates = new ArrayList<Candidate>();
+
+        // 1. 公共物品库匹配：必需品始终纳入；非必需品要求季节与活动同时匹配
+        for (Item item : library) {
+            boolean essential = Integer.valueOf(1).equals(item.getEssential());
+            boolean seasonMatch = TagUtil.matches(item.getSeasonTags(), seasons);
+            boolean activityMatch = TagUtil.matches(item.getActivityTags(), activities);
+            if (!essential && !(seasonMatch && activityMatch)) {
+                continue;
+            }
+            // 实时天气可用时，温度类衣物不再只按月份判断，交给天气规则决定
+            if (live && WEATHER_SENSITIVE.contains(item.getName())) {
+                if ("保暖外套".equals(item.getName()) && weather.getTempMax() != null && weather.getTempMax() > 15) {
+                    continue;
+                }
+                if ("保暖内衣".equals(item.getName()) && weather.getTempMin() != null && weather.getTempMin() > 10) {
+                    continue;
+                }
+            }
+            int quantity = quantityFor(item.getName(), days);
+            Candidate c = new Candidate();
+            c.itemId = item.getId();
+            c.name = item.getName();
+            c.category = item.getCategoryName();
+            c.categorySort = item.getCategorySort() == null ? 99 : item.getCategorySort();
+            c.quantity = quantity;
+            c.weight = WeightUtil.scale2(item.getDefaultWeight());
+            c.essential = essential;
+            c.reason = buildReason(item, essential, seasons, activities, days, quantity);
+            c.source = "RULE";
+            candidates.add(c);
+        }
+
+        // 2. 天气驱动调整（仅实时天气可用时；失败时完全按季节规则）
+        if (live) {
+            applyWeatherRules(candidates, libraryByName, categoryOrder, weather, activities);
+        }
+
+        // 3. 与现有清单比对，并应用复盘降权
+        for (Candidate c : candidates) {
+            TripItemVO existing = c.itemId != null
+                    ? existingByItemId.get(c.itemId)
+                    : existingByName.get(nameKey(c.name, c.category));
+            if (existing != null) {
+                c.exists = true;
+                c.existingQuantity = existing.getQuantity();
+            }
+            if (!c.essential) {
+                HistoryStat stat = history.get(historyKey(c.itemId, c.name, c.category));
+                if (stat != null && stat.unused > 0) {
+                    double total = stat.used + stat.unused;
+                    double unusedRate = total > 0 ? stat.unused / total : 0;
+                    if (unusedRate >= 0.5) {
+                        c.downweighted = true;
+                        double score = 1.0 - 0.5 * unusedRate - 0.1 * (stat.unused - 1);
+                        score = Math.max(0.2, Math.min(0.9, score));
+                        c.recommendScore = BigDecimal.valueOf(score).setScale(2, RoundingMode.HALF_UP).doubleValue();
+                        c.historyTotal = (int) total;
+                        c.historyUnused = stat.unused;
+                    }
+                }
+            }
+            if (c.recommendScore == null) {
+                c.recommendScore = 1.0;
+            }
+            // 已存在或已降权的物品默认不勾选；必需品不降权
+            c.selected = !c.exists && !c.downweighted;
+        }
+
+        Collections.sort(candidates, new Comparator<Candidate>() {
+            @Override
+            public int compare(Candidate a, Candidate b) {
+                if (a.categorySort != b.categorySort) {
+                    return Integer.compare(a.categorySort, b.categorySort);
+                }
+                if (a.downweighted != b.downweighted) {
+                    return a.downweighted ? 1 : -1;
+                }
+                if (a.exists != b.exists) {
+                    return a.exists ? 1 : -1;
+                }
+                return 0;
+            }
+        });
+
+        List<GeneratePreviewVO.PreviewItemVO> items = new ArrayList<GeneratePreviewVO.PreviewItemVO>();
+        int selectedCount = 0;
+        int essentialCount = 0;
+        int downweightedCount = 0;
+        int existsCount = 0;
+        int weatherDrivenCount = 0;
+        BigDecimal selectedWeight = BigDecimal.ZERO;
+        int index = 0;
+        for (Candidate c : candidates) {
+            GeneratePreviewVO.PreviewItemVO vo = new GeneratePreviewVO.PreviewItemVO();
+            vo.setKey((c.itemId != null ? "i" : "d") + index);
+            vo.setItemId(c.itemId);
+            vo.setName(c.name);
+            vo.setCategory(c.category);
+            vo.setQuantity(c.quantity);
+            vo.setWeight(c.weight);
+            vo.setEssential(c.essential);
+            vo.setSelected(c.selected);
+            vo.setReason(c.buildDisplayReason());
+            vo.setDownweighted(c.downweighted);
+            vo.setExists(c.exists);
+            vo.setExistingQuantity(c.existingQuantity);
+            vo.setRecommendScore(BigDecimal.valueOf(c.recommendScore));
+            vo.setSource(c.source);
+            items.add(vo);
+            index++;
+            if (c.selected) {
+                selectedCount++;
+                selectedWeight = selectedWeight.add(WeightUtil.multiply(c.weight, c.quantity));
+            }
+            if (c.essential) {
+                essentialCount++;
+            }
+            if (c.downweighted) {
+                downweightedCount++;
+            }
+            if (c.exists) {
+                existsCount++;
+            }
+            if (c.weatherDriven && c.selected) {
+                weatherDrivenCount++;
+            }
+        }
+        selectedWeight = WeightUtil.scale2(selectedWeight);
+        BigDecimal budget = WeightUtil.scale2(trip.getBudgetWeight());
+        BigDecimal projectedWeight = WeightUtil.scale2(existingWeight.add(selectedWeight));
+
+        GeneratePreviewVO preview = new GeneratePreviewVO();
+        preview.setTripId(trip.getId());
+        preview.setTripTitle(trip.getTitle());
+        preview.setDays(days);
+        preview.setSeasons(seasons);
+        preview.setActivities(activities);
+        preview.setItems(items);
+        preview.setTotalCount(items.size());
+        preview.setSelectedCount(selectedCount);
+        preview.setSelectedWeight(selectedWeight);
+        preview.setExistingWeight(existingWeight);
+        preview.setProjectedWeight(projectedWeight);
+        preview.setBudgetWeight(budget);
+        preview.setProjectedOverweight(projectedWeight.compareTo(budget) > 0);
+        preview.setEssentialCount(essentialCount);
+        preview.setDownweightedCount(downweightedCount);
+        preview.setExistsCount(existsCount);
+        preview.setWeatherSource(weather.getSource());
+        preview.setWeatherMessage(weather.getMessage());
+        preview.setWeatherText(live ? weather.getText() : null);
+        preview.setWeatherTemp(storedTemp);
+        preview.setTempMin(weather.getTempMin());
+        preview.setTempMax(weather.getTempMax());
+        preview.setRainy(weather.getRainy());
+
+        List<String> notes = new ArrayList<String>();
+        notes.add(days + " 天行程：上衣 " + days + " 件、下装 " + ((days + 1) / 2) + " 条、内衣 " + days
+                + " 件、袜子 " + days + " 双，薄外套 1 件");
+        notes.add("必需品 " + essentialCount + " 件始终推荐，不参与复盘降权");
+        if (live) {
+            notes.add("已结合目的地天气调整衣物与雨具" + (weatherDrivenCount > 0 ? "，其中 " + weatherDrivenCount + " 件由天气触发" : ""));
+        } else {
+            notes.add("未获取到天气，按 " + String.join("、", seasons) + " 季与活动「" + String.join("、", activities)
+                    + "」匹配公共物品库");
+        }
+        if (downweightedCount > 0) {
+            notes.add("参考过往复盘，" + downweightedCount + " 件上次未使用的物品已降低推荐权重并默认不勾选，可手动勾选");
+        }
+        if (existsCount > 0) {
+            notes.add(existsCount + " 件物品已在清单中，默认不重复勾选；手动勾选会合并数量");
+        }
+        preview.setRuleNotes(notes);
+        return preview;
+    }
+
+    private int quantityFor(String name, int days) {
+        if ("上衣".equals(name) || "内衣".equals(name) || "袜子".equals(name)) {
+            return days;
+        }
+        if ("下装".equals(name)) {
+            return (days + 1) / 2;
+        }
+        return 1;
+    }
+
+    private String buildReason(Item item, boolean essential, List<String> seasons, List<String> activities,
+                               int days, int quantity) {
+        if (essential) {
+            return "出行必需，出发前重点检查";
+        }
+        String name = item.getName();
+        if ("上衣".equals(name)) {
+            return days + " 天行程，每天 1 件";
+        }
+        if ("下装".equals(name)) {
+            return days + " 天行程，每 2 天 1 条（向上取整）";
+        }
+        if ("内衣".equals(name)) {
+            return days + " 天行程，每天 1 件";
+        }
+        if ("袜子".equals(name)) {
+            return days + " 天行程，每天 1 双";
+        }
+        if ("睡衣".equals(name)) {
+            return "每晚 1 套";
+        }
+        if ("薄外套".equals(name)) {
+            return "旅途备用，应对空调车与早晚温差";
+        }
+        List<String> matchedActivities = TagUtil.intersect(item.getActivityTags(), activities);
+        if (!matchedActivities.isEmpty()) {
+            return "匹配活动：" + String.join("、", matchedActivities);
+        }
+        List<String> matchedSeasons = TagUtil.intersect(item.getSeasonTags(), seasons);
+        if (!matchedSeasons.isEmpty()) {
+            return "适合" + String.join("、", matchedSeasons) + "季出行";
+        }
+        return "行程通用";
+    }
+
+    private void applyWeatherRules(List<Candidate> candidates, Map<String, Item> libraryByName,
+                                   Map<String, Integer> categoryOrder, WeatherVO weather, List<String> activities) {
+        Integer tempMax = weather.getTempMax();
+        Integer tempMin = weather.getTempMin();
+        if (tempMax != null && tempMax <= 15 && !containsName(candidates, "保暖外套")) {
+            addExtra(candidates, libraryByName, categoryOrder, "保暖外套", "衣物", 0.90,
+                    "目的地气温偏低（最高 " + tempMax + "℃），加带保暖外套");
+        }
+        if (tempMin != null && tempMin <= 5 && !containsName(candidates, "保暖内衣")) {
+            addExtra(candidates, libraryByName, categoryOrder, "保暖内衣", "衣物", 0.30,
+                    "目的地最低 " + tempMin + "℃，加带保暖内衣");
+        }
+        if (Boolean.TRUE.equals(weather.getRainy()) && !containsRainGear(candidates)) {
+            if (activities.contains("登山")) {
+                addExtra(candidates, libraryByName, categoryOrder, "雨衣", "户外登山", 0.20,
+                        "预报有雨，登山优先带雨衣");
+            } else {
+                addExtra(candidates, libraryByName, categoryOrder, "折叠雨伞", "随身杂物", 0.30,
+                        "预报有雨，加带折叠雨伞");
+            }
+        }
+        if (tempMax != null && tempMax >= 28) {
+            if (!containsName(candidates, "遮阳帽")) {
+                addExtra(candidates, libraryByName, categoryOrder, "遮阳帽", "鞋帽配饰", 0.10,
+                        "目的地最高 " + tempMax + "℃，加带遮阳帽");
+            }
+            if (!containsName(candidates, "防晒霜")) {
+                addExtra(candidates, libraryByName, categoryOrder, "防晒霜", "洗漱个护", 0.10,
+                        "气温较高，加带防晒霜");
+            }
+        }
+    }
+
+    private void addExtra(List<Candidate> candidates, Map<String, Item> libraryByName,
+                          Map<String, Integer> categoryOrder, String name, String fallbackCategory,
+                          double fallbackWeight, String reason) {
+        Item lib = libraryByName.get(name);
+        Candidate c = new Candidate();
+        c.name = name;
+        if (lib != null) {
+            c.itemId = lib.getId();
+            c.category = lib.getCategoryName();
+            c.categorySort = lib.getCategorySort() == null ? 99 : lib.getCategorySort();
+            c.weight = WeightUtil.scale2(lib.getDefaultWeight());
+            c.essential = Integer.valueOf(1).equals(lib.getEssential());
+        } else {
+            c.itemId = null;
+            c.category = fallbackCategory;
+            Integer sort = categoryOrder.get(fallbackCategory);
+            c.categorySort = sort == null ? 98 : sort;
+            c.weight = BigDecimal.valueOf(fallbackWeight).setScale(2, RoundingMode.HALF_UP);
+            c.essential = false;
+        }
+        c.quantity = 1;
+        c.reason = reason;
+        c.weatherDriven = true;
+        c.source = "RULE";
+        candidates.add(c);
+    }
+
+    private boolean containsName(List<Candidate> candidates, String name) {
+        for (Candidate c : candidates) {
+            if (name.equals(c.name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean containsRainGear(List<Candidate> candidates) {
+        for (Candidate c : candidates) {
+            if (c.name.contains("伞") || c.name.contains("雨衣")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Map<String, HistoryStat> loadHistory(Long userId, List<String> currentActivities) {
+        List<Map<String, Object>> rows = tripItemMapper.selectCompletedHistory(userId);
+        Map<Long, List<String>> tripActivities = new HashMap<Long, List<String>>();
+        for (Map<String, Object> row : rows) {
+            Object tripIdObj = value(row, "tripId");
+            if (tripIdObj == null) {
+                continue;
+            }
+            Long tripId = ((Number) tripIdObj).longValue();
+            if (!tripActivities.containsKey(tripId)) {
+                List<String> acts = TagUtil.split(stringValue(value(row, "activities")));
+                tripActivities.put(tripId, acts);
+            }
+        }
+        Set<Long> matchedTrips = new HashSet<Long>();
+        for (Map.Entry<Long, List<String>> entry : tripActivities.entrySet()) {
+            for (String activity : currentActivities) {
+                if (entry.getValue().contains(activity)) {
+                    matchedTrips.add(entry.getKey());
+                    break;
+                }
+            }
+        }
+        Map<String, HistoryStat> stats = new HashMap<String, HistoryStat>();
+        for (Map<String, Object> row : rows) {
+            Object tripIdObj = value(row, "tripId");
+            if (tripIdObj == null) {
+                continue;
+            }
+            Long tripId = ((Number) tripIdObj).longValue();
+            if (!matchedTrips.contains(tripId)) {
+                continue;
+            }
+            Object itemIdObj = value(row, "itemId");
+            Long itemId = itemIdObj == null ? null : ((Number) itemIdObj).longValue();
+            String name = stringValue(value(row, "name"));
+            String category = stringValue(value(row, "category"));
+            String key = historyKey(itemId, name, category);
+            HistoryStat stat = stats.get(key);
+            if (stat == null) {
+                stat = new HistoryStat();
+                stats.put(key, stat);
+            }
+            if (isUnused(value(row, "usedFlag"))) {
+                stat.unused++;
+            } else {
+                stat.used++;
+            }
+        }
+        return stats;
+    }
+
+    /** MySQL 驱动对别名大小写保留不一致，做一次忽略大小写查找 */
+    private Object value(Map<String, Object> row, String key) {
+        if (row == null) {
+            return null;
+        }
+        if (row.containsKey(key)) {
+            return row.get(key);
+        }
+        for (Map.Entry<String, Object> entry : row.entrySet()) {
+            if (entry.getKey() != null && entry.getKey().equalsIgnoreCase(key)) {
+                return entry.getValue();
+            }
+        }
+        return null;
+    }
+
+    private boolean isUnused(Object usedFlag) {
+        if (usedFlag == null) {
+            return false;
+        }
+        if (usedFlag instanceof Boolean) {
+            return !((Boolean) usedFlag).booleanValue();
+        }
+        if (usedFlag instanceof Number) {
+            return ((Number) usedFlag).intValue() == 0;
+        }
+        String text = String.valueOf(usedFlag);
+        return "0".equals(text) || "false".equalsIgnoreCase(text);
+    }
+
+    private String stringValue(Object value) {
+        return value == null ? "" : String.valueOf(value);
+    }
+
+    private String historyKey(Long itemId, String name, String category) {
+        if (itemId != null) {
+            return "i:" + itemId;
+        }
+        return "n:" + nameKey(name, category);
+    }
+
+    private String nameKey(String name, String category) {
+        return (name == null ? "" : name) + "|" + (category == null ? "" : category);
+    }
+
+    private static class HistoryStat {
+        int used;
+        int unused;
+    }
+
+    private static class Candidate {
+        Long itemId;
+        String name;
+        String category;
+        int categorySort;
+        int quantity;
+        BigDecimal weight;
+        boolean essential;
+        String reason;
+        boolean selected;
+        boolean downweighted;
+        boolean exists;
+        Integer existingQuantity;
+        Double recommendScore;
+        boolean weatherDriven;
+        String source;
+        int historyTotal;
+        int historyUnused;
+
+        String buildDisplayReason() {
+            StringBuilder sb = new StringBuilder(reason == null ? "" : reason);
+            if (downweighted) {
+                sb.append("；过去 ").append(historyTotal).append(" 次同类行程中 ").append(historyUnused)
+                        .append(" 次未使用，已降低推荐权重");
+            }
+            if (exists) {
+                sb.append("；清单中已有 ").append(existingQuantity).append(" 件，勾选可合并数量");
+            }
+            return sb.toString();
+        }
+    }
+}
