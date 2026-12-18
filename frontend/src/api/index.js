@@ -2,7 +2,13 @@ import http from './http'
 
 export const authApi = {
   login: (data) => http.post('/auth/login', data),
-  me: () => http.get('/auth/me'),
+  register: (data) => http.post('/auth/register', data),
+}
+
+export const meApi = {
+  get: () => http.get('/me'),
+  update: (data) => http.put('/me', data),
+  changePassword: (data) => http.put('/me/password', data),
 }
 
 export const dashboardApi = {

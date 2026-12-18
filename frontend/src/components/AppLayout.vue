@@ -36,10 +36,10 @@
       <div class="sidebar-foot">
         <div class="user-card">
           <span class="avatar">{{ avatar }}</span>
-          <div class="user-meta">
+          <router-link to="/account" class="user-meta" title="进入个人中心">
             <strong>{{ displayName }}</strong>
             <span>{{ roleLabel }} · @{{ state.user?.username }}</span>
-          </div>
+          </router-link>
           <button type="button" class="logout-btn" title="退出登录" aria-label="退出登录" @click="handleLogout">
             <LogOut :size="18" />
           </button>
@@ -77,21 +77,22 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  LayoutDashboard, Map, LibraryBig, Files, LogOut, Menu, X, CalendarDays,
+  LayoutDashboard, Map, LibraryBig, Files, UserRound, LogOut, Menu, X, CalendarDays,
 } from 'lucide-vue-next'
 import BrandMark from './BrandMark.vue'
 import ConfirmHost from './ConfirmHost.vue'
 import ToastHost from './ToastHost.vue'
+import { meApi } from '../api'
 import { useAuth } from '../store/auth'
 import { confirmDialog } from '../store/confirm'
 import { avatarText, todayLabel } from '../utils/format'
 
 const route = useRoute()
 const router = useRouter()
-const { state, clearSession } = useAuth()
+const { state, clearSession, updateUser } = useAuth()
 
 const mobileOpen = ref(false)
 const today = todayLabel()
@@ -101,6 +102,7 @@ const navItems = [
   { key: 'trips', label: '我的旅行', to: '/trips', icon: Map },
   { key: 'items', label: '物品库', to: '/items', icon: LibraryBig },
   { key: 'templates', label: '模板与历史', to: '/templates', icon: Files },
+  { key: 'account', label: '个人中心', to: '/account', icon: UserRound },
 ]
 
 const activeNav = computed(() => {
@@ -108,6 +110,7 @@ const activeNav = computed(() => {
   if (path.startsWith('/trips')) return 'trips'
   if (path.startsWith('/items')) return 'items'
   if (path.startsWith('/templates')) return 'templates'
+  if (path.startsWith('/account')) return 'account'
   return 'dashboard'
 })
 
@@ -122,6 +125,16 @@ watch(
     mobileOpen.value = false
   }
 )
+
+onMounted(async () => {
+  // 进入系统后用服务端最新资料校准本地登录态；401 由 axios 拦截器统一跳转登录
+  try {
+    const user = await meApi.get()
+    updateUser(user)
+  } catch (e) {
+    // 网络异常时保留本地缓存的用户信息
+  }
+})
 
 async function handleLogout() {
   const ok = await confirmDialog({
@@ -315,6 +328,11 @@ async function handleLogout() {
   flex-direction: column;
   min-width: 0;
   line-height: 1.35;
+  color: inherit;
+}
+
+.user-meta:hover strong {
+  color: var(--primary);
 }
 
 .user-meta strong {

@@ -30,8 +30,10 @@ http.interceptors.response.use(
     const status = error.response ? error.response.status : 0
     const body = error.response ? error.response.data : null
     if (status === 401) {
-      clearSession()
-      if (!window.location.pathname.startsWith('/login')) {
+      // 登录/注册接口本身不跳转，只把错误信息交给页面展示
+      const path = window.location.pathname
+      if (!path.startsWith('/login') && !path.startsWith('/register')) {
+        clearSession()
         const redirect = encodeURIComponent(window.location.pathname + window.location.search)
         window.location.href = `/login?redirect=${redirect}`
       }

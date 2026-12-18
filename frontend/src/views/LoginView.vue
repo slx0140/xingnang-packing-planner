@@ -89,6 +89,11 @@
           </button>
         </form>
 
+        <p class="switch-line">
+          还没有账号？
+          <router-link to="/register" class="switch-link">注册新账号</router-link>
+        </p>
+
         <div class="demo-box">
           <div class="demo-head">
             <span class="demo-title">课程演示账号</span>
@@ -319,6 +324,23 @@ async function onSubmit() {
 
 .submit-btn {
   margin-top: 6px;
+}
+
+.switch-line {
+  margin-top: 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.switch-link {
+  margin-left: 4px;
+  font-weight: 600;
+  color: var(--primary);
+}
+
+.switch-link:hover {
+  text-decoration: underline;
 }
 
 .demo-box {

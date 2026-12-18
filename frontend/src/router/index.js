@@ -9,6 +9,12 @@ const routes = [
     meta: { public: true, title: '登录' },
   },
   {
+    path: '/register',
+    name: 'register',
+    component: () => import('../views/RegisterView.vue'),
+    meta: { public: true, title: '注册' },
+  },
+  {
     path: '/',
     component: () => import('../components/AppLayout.vue'),
     children: [
@@ -62,6 +68,12 @@ const routes = [
         meta: { title: '模板与历史', topbar: '模板与历史' },
       },
       {
+        path: 'account',
+        name: 'account',
+        component: () => import('../views/AccountView.vue'),
+        meta: { title: '个人中心', topbar: '个人中心' },
+      },
+      {
         path: ':pathMatch(.*)*',
         name: 'not-found',
         component: () => import('../views/NotFoundView.vue'),
@@ -83,7 +95,7 @@ const router = createRouter({
 router.beforeEach((to) => {
   const token = getToken()
   if (to.meta.public) {
-    if (token && to.path === '/login') return '/dashboard'
+    if (token && (to.path === '/login' || to.path === '/register')) return '/dashboard'
     return true
   }
   if (!token) {
