@@ -8,7 +8,7 @@
 > | 学号       |  241411040140      |
 > | 作品名称     |  行囊清单——旅行行李规划与打包系统 |
 > | 申报轨道     |  轨道 B              |
-> | Git 仓库地址 | https://github.com/slx0140/slx0140 |
+> | Git 仓库地址 | https://github.com/slx0140/xingnang-packing-planner |
 >
 > 本文档依次包含：基本信息与开发模式申报、系统概述与创意亮点、技术架构与目录结构、核心代码与设计说明、环境配置与运行指南、功能截图六部分；更细的接口、数据库与测试记录见文末 `docs/` 目录。
 >
@@ -284,15 +284,15 @@ DB_PASSWORD=your_password APP_JWT_SECRET=your_long_random_secret \
 
 ## 七、上传到 GitHub
 
-仓库已在本地按开发阶段完成分阶段提交（分支 `main`：阶段 1 注册与个人中心、阶段 2 我的必带物品、阶段 3 必带接入生成与清单预览页、阶段 4 模板闭环 / 复制旅行 / 打包模式 / 分类重量与倒计时、阶段 5 测试复核 / 文档与交付整理、阶段 6 套装依赖与高风险遗漏检测，各阶段按数据库、后端、前端、文档拆分提交），构建产物、依赖、日志、`.workbuddy/`、`.e2e/` 均已通过 `.gitignore` 排除。远程仓库为公开仓库 `https://github.com/slx0140/slx0140`（已填入文首“基本信息与开发模式申报”），后续更新推送：
+仓库已在本地按开发阶段完成分阶段提交（分支 `main`：阶段 1 注册与个人中心、阶段 2 我的必带物品、阶段 3 必带接入生成与清单预览页、阶段 4 模板闭环 / 复制旅行 / 打包模式 / 分类重量与倒计时、阶段 5 测试复核 / 文档与交付整理、阶段 6 套装依赖与高风险遗漏检测，各阶段按数据库、后端、前端、文档拆分提交），构建产物、依赖、日志、`.workbuddy/`、`.e2e/` 均已通过 `.gitignore` 排除。远程仓库为公开仓库 `https://github.com/slx0140/xingnang-packing-planner`（已填入文首“基本信息与开发模式申报”），后续更新推送：
 
 ```bash
-git remote add origin https://github.com/slx0140/slx0140.git   # 首次关联（已关联可跳过）
+git remote add origin https://github.com/slx0140/xingnang-packing-planner.git   # 首次关联（已关联可跳过）
 git branch -M main
 git push -u origin main
 ```
 
-- 仓库地址：`https://github.com/slx0140/slx0140`
+- 仓库地址：`https://github.com/slx0140/xingnang-packing-planner`
 - 建议简介（About）：`行囊清单——旅行行李规划与打包系统（Spring Boot + MyBatis + MySQL + Vue 3 + Vite，课程结课项目）`
 - 建议 Topics：`spring-boot` `mybatis` `mysql` `vue3` `vite` `jwt` `travel` `packing-list` `course-project`
 - 如需公开，许可证可在 GitHub 仓库页 Add License 选择（课程项目常用 MIT）；演示账号与默认数据库密码仅为本地演示用。
