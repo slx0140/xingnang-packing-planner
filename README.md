@@ -24,7 +24,7 @@
 | **套装依赖带入与高风险遗漏提示** | **工作台：依赖项 / 遗漏补充项与改重** |
 | ![套装依赖带入](docs/screenshots/45-preview-omission-risk.png) | ![工作台依赖与遗漏补充](docs/screenshots/49-workspace-after-edit.png) |
 
-> 全部 53 张截图位于 [`docs/screenshots/`](docs/screenshots/)，均为系统真实运行画面；逐张说明见 [`docs/03-结课报告.md`](docs/03-结课报告.md)。
+> 全部 53 张截图位于 [`docs/screenshots/`](docs/screenshots/)，均为系统真实运行画面；逐张说明见 [`docs/03-项目报告.md`](docs/03-项目报告.md)。
 
 ## 功能特性
 
@@ -217,7 +217,7 @@ DB_PASSWORD=your_password APP_JWT_SECRET=your_long_random_secret \
 └── docs/
     ├── 01-接口文档.md
     ├── 02-数据库设计.md
-    ├── 03-结课报告.md
+    ├── 03-项目报告.md
     ├── 04-测试报告.md
     └── screenshots/              ← 真实运行截图（53 张）
 ```
@@ -256,6 +256,6 @@ DB_PASSWORD=your_password APP_JWT_SECRET=your_long_random_secret \
 
 - [接口文档](docs/01-接口文档.md)：全部 REST 接口、请求 / 响应字段与错误码
 - [数据库设计](docs/02-数据库设计.md)：10 张表结构、索引、外键与演示数据说明
-- [结课报告](docs/03-结课报告.md)：需求分析、系统设计、实现细节与 40 张正文截图
-- [测试报告](docs/04-测试报告.md)：分阶段接口与浏览器端到端测试记录
+- [项目报告](docs/03-项目报告.md)：需求分析、系统设计、实现细节与 40 张正文截图
+- [测试报告](docs/04-测试报告.md)：各功能模块的接口与浏览器端到端测试记录
 - 演示数据：见 [`sql/init.sql`](sql/init.sql) 与[演示账号](#5-演示账号)（`demo` 账号自带 3 段不同状态的旅行，可分别体验打包、生成预览与复盘降权）
