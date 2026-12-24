@@ -2,7 +2,7 @@
 
 一个面向个人旅行者的行李规划与打包工具：出发前按交通方式、天数、季节、活动与目的地类型生成清单预览，打包时实时统计件数、总重与超重，旅行结束后复盘哪些东西没用到，下次同类行程自动降低这些物品的推荐权重。
 
-系统不做聊天窗口，也不是宣传型首页——登录后直接进入工作台，围绕三件事展开：**这次带什么、装到哪了、上次哪些没用上**。
+登录后直接进入工作台，系统围绕三件事展开：**这次带什么、装到哪了、上次哪些没用上**。
 
 - 技术栈：Spring Boot 2.7.18（Java 8）+ Spring MVC + MyBatis（XML Mapper）+ MySQL 8 + JWT；Vue 3 + Pinia + Vite 6 + vue-router + axios
 - 仓库地址：<https://github.com/slx0140/xingnang-packing-planner>
@@ -226,13 +226,13 @@ DB_PASSWORD=your_password APP_JWT_SECRET=your_long_random_secret \
 
 - **权限校验在业务层统一收口**：所有涉及旅行的接口先经过 `TripGuard.requireTrip(tripId, currentUserId)` 校验归属（不存在 404、非本人 403），清单项再经 `requireItem` 反查所属旅行；管理员也不能查看或修改他人的旅行。
 - **总重量口径**：`trip_item.weight` 存的是**单件重量**，总重 = `SUM(weight * quantity)`，由 `GET /api/trips/{id}/summary` 聚合返回，前端不做统计口径的二次计算（仅预览弹窗里对“本次新增后的预计总重”做加法展示）。自定义物品强制填写重量。
-- **生成的是预览不是结果**：`POST /api/trips/{id}/generate-items` 不写库，返回 `GeneratePreviewVO`（含每项建议、原因、是否降权、是否清单中已有、合计与预计超重）；用户确认后由 `POST /api/trips/{id}/items/batch` 一次性写入并自动合并已有项。
+- **生成的是预览不是结果**：`POST /api/trips/{id}/generate-items` 不写库，返回 `GeneratePreviewVO`（含每项建议、原因、是否降权、是否清单中已有、套装带入项 `dependencyCount`、高风险遗漏列表 `riskItems` 与合计、预计超重）；用户确认后由 `POST /api/trips/{id}/items/batch` 一次性写入并自动合并已有项。
 - **状态机**：创建为 `PLANNING` → 首次勾选打包自动变为 `PACKING` → 点击结束变为 `COMPLETED` 并把 `used_flag` 重置为 1（默认都用了）→ `COMPLETED` 状态清单锁定，可“重新开启打包”回到 `PACKING`（保留已标记的复盘结果）。
 - **复盘降权口径**：统计当前用户**已完成**行程中与本次活动标签有交集的记录，按 `item_id`（自定义物品按 `名称 + 分类`）汇总未使用次数，`未使用占比 ≥ 0.5` 才降权，权重 `clamp(1 − 0.5 × 未使用占比 − 0.1 × (未使用次数 − 1), 0.2, 0.9)`；必需品不参与。重新开启打包中的行程暂不计入历史，再次结束会重置复盘标记。
 - **异常与响应**：统一 `Result<T>{code, message, data}`，`code = 0` 成功，非 0 与 HTTP 状态码一致；重复添加（409）时 `data` 携带已存在项，前端据此弹“合并数量”确认后带 `merge: true` 重试。
 - **个人中心接口不接受 userId 参数**：`GET /api/me`、`PUT /api/me`、`PUT /api/me/password` 路径和请求体里都没有用户 id，服务端只认 JWT 解析出的 `UserContext.userId()`；因此其他用户即使伪造请求体里的 `id / userId` 也只能改到自己。「我的必带物品」5 个接口同样只认 JWT，并在改 / 停用 / 删除前校验 `user_item.user_id` 归属（不存在 404、非本人 403）。
 - **我的必带物品与生成合并口径**：个人必带存 `user_item`；顶部“已启用必带 X 件，默认总重 Y kg”统计的是 `enabled=1 且 always_include=1` 的记录条数与 `SUM(default_weight × default_quantity)`，由 `GET /api/me/items` 的 SQL 对当前用户**全量**统计，分类 / 状态筛选只影响 `items` 列表。生成预览时先并入当前用户“启用且默认带入”的个人必带（`source = USER_DEFAULT`、`essential = true`、默认勾选、`note` 取个人备注），再匹配公共物品库规则；公共物品若与某条个人必带同 `名称（去首尾空格、忽略大小写）+ 分类` 则跳过并计入 `userOverriddenCount`。预览保存时 `USER_DEFAULT` 项保留个人设置的数量与单件重量（即使关联了公共物品的 `item_id`）。停用（`enabled=0`）保留记录，但新旅行预览不再自动带入该物品——同名同分类的公共规则（含天气追加项）也不会把它带回，规则说明写明停用项未带入；删除只动 `user_item`，不影响已生成的 `trip_item` 快照、历史清单与复盘。
-- **预览页 → 批量保存 → 清单工作台**：新建旅行提交后进入独立预览页 `/trips/{id}/preview`（`TripPreviewView.vue`），预览接口只读不落库；用户可在页内勾选、改数量、移除预览项、添加自定义预览项（`source=MANUAL`）后确认，`POST /api/trips/{id}/items/batch` 按提交项写入（保留 `USER_DEFAULT / RULE / TEMPLATE / MANUAL`，`packed=0、used_flag=0`，来源为空或未知时兜底，重复项合并数量），空列表返回 400 `请至少选择一项要加入清单的物品`。保存后跳到清单工作台，工作台只展示 `GET /api/trips/{id}/summary` 的后端汇总：`totalWeight` 与分类重量均按 `SUM(weight × quantity)` 计算，并返回 `categoryWeights[]`（含 `itemCount / quantity / weight / percent / heaviest`）、`heaviestCategory / heaviestCategoryWeight / heaviestCategoryPercent` 与 `overweightAmount`（超重值），前端据此显示超重提示与“最重分类”，不自行累加。
+- **预览页 → 批量保存 → 清单工作台**：新建旅行提交后进入独立预览页 `/trips/{id}/preview`（`TripPreviewView.vue`），预览接口只读不落库；用户可在页内勾选、改数量、移除预览项、添加自定义预览项（`source=MANUAL`）后确认，`POST /api/trips/{id}/items/batch` 按提交项写入（保留 `USER_DEFAULT / RULE / TEMPLATE / MANUAL / DEPENDENCY / OMISSION` 六种来源，其中依赖项写入 `parentItemId / parentName`，`packed=0、used_flag=0`，来源为空或未知时兜底，重复项合并数量），空列表返回 400 `请至少选择一项要加入清单的物品`。保存后跳到清单工作台，工作台只展示 `GET /api/trips/{id}/summary` 的后端汇总：`totalWeight` 与分类重量均按 `SUM(weight × quantity)` 计算，并返回 `categoryWeights[]`（含 `itemCount / quantity / weight / percent / heaviest`）、`heaviestCategory / heaviestCategoryWeight / heaviestCategoryPercent` 与 `overweightAmount`（超重值），前端据此显示超重提示与“最重分类”，不自行累加。
 - **模板保存 / 套用 / 删除**：`POST /api/trips/{id}/save-template` 把当前 `trip_item` 复制到 `template / template_item`，模板归属 JWT 当前用户；`POST /api/trips/{id}/apply-template/{templateId}` 校验模板归属（本人或公共）与旅行可编辑，逐项写入 `trip_item`，统一 `source=TEMPLATE、packed=0、used_flag=0`，同名同分类自动合并数量，套用后与模板解耦、可继续编辑。删除模板只级联删除 `template_item`，不触碰 `trip_item`。
 - **一键复制旅行**：`POST /api/trips/{id}/copy` 在同一事务里新建旅行（标题追加“（副本）”、复制目的地 / 交通 / 活动 / 预算）并复制全部清单项（保留 `itemId/name/category/quantity/weight/note/source`，`packed=0、used_flag=0`）；**日期列写入 `NULL`**、清空缓存天气、`status=PLANNING`，返回 `TripCopyVO{id, sourceTripId, title, copiedCount, needsSchedule}`。`trip.start_date / end_date` 因此放开为可空（仅复制路径会产生空日期，新增 / 编辑仍校验必填）；副本在补齐日期前调用 `generate-items` / `weather` 返回 400 `请先补充出发和返程日期，再生成清单或获取天气`，补齐后恢复，列表排序把“未完成且无日期”的副本排后。
 - **打包模式**：前端开关只切换数据源为 `GET /api/trips/{id}/items?packed=0`（服务端既有 `packed` 条件，不新增接口）；勾选打包后该项从当前列表移除并重新拉取 `summary`，未打包列表递减、进度与“还有 N 件未打包”同步；`summary.unpackedCount = 0 且 totalCount > 0` 时展示“已全部打包”空状态并可直接退出打包模式；关闭开关重新展示全部项，勾选状态以服务端为准。
