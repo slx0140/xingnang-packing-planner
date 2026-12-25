@@ -11,7 +11,7 @@
     <div v-if="loading" class="gen-loading">
       <span class="gen-spinner"><LoaderCircle :size="28" class="spin" /></span>
       <strong>正在匹配物品库并获取天气…</strong>
-      <p>先确认必需品、季节与活动，再按天数和实时天气调整。天气获取失败时会自动降级为季节规则，不会编造数据。</p>
+      <p>先确认必需品、季节与活动，再按天数和实时天气调整。主天气源不可用时会尝试备用源，仍失败则降级为季节规则，不会编造数据。</p>
     </div>
 
     <!-- 失败 -->
@@ -21,13 +21,16 @@
 
     <template v-else-if="preview">
       <!-- 天气与降权提示 -->
-      <div class="banner gen-banner" :class="preview.weatherSource === 'LIVE' ? 'banner-teal' : 'banner-amber'">
-        <CloudSun v-if="preview.weatherSource === 'LIVE'" :size="18" />
+      <div class="banner gen-banner" :class="isLiveWeatherSource(preview.weatherSource) ? 'banner-teal' : 'banner-amber'">
+        <CloudSun v-if="isLiveWeatherSource(preview.weatherSource)" :size="18" />
         <CloudOff v-else :size="18" />
         <div>
-          <strong>{{ preview.weatherSource === 'LIVE' ? preview.weatherMessage : '未获取到天气，已按季节规则生成' }}</strong>
+          <strong>{{ isLiveWeatherSource(preview.weatherSource) ? preview.weatherMessage : '未获取到天气，已按季节规则生成' }}</strong>
           <p v-if="preview.weatherSource === 'LIVE'">
             已根据目的地天气预报调整衣物、雨具或防晒；天气可能变化，出发前请再看一次最新预报。
+          </p>
+          <p v-else-if="preview.weatherSource === 'LIVE_BACKUP'">
+            主天气源暂不可用，已切换备用天气预报源（仅覆盖今天起 3 天）调整衣物、雨具或防晒；天气可能变化，出发前请再看一次最新预报。
           </p>
           <p v-else>
             没有使用或编造天气数据，已按出发月份（{{ (preview.seasons || []).join('、') }}季）与活动标签匹配。
@@ -241,6 +244,8 @@ import CategoryIcon from './CategoryIcon.vue'
 import { tripsApi } from '../api'
 import { fmtWeight } from '../utils/format'
 import { toast } from '../store/toast'
+
+const isLiveWeatherSource = (source) => source === 'LIVE' || source === 'LIVE_BACKUP'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

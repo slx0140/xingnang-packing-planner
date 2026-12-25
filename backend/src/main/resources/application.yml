@@ -42,11 +42,19 @@ app:
     secret: ${APP_JWT_SECRET:xingnang-packing-planner-jwt-secret-change-me-in-production-2026}
     expire-seconds: 604800
   weather:
-    # 基于 Open-Meteo 免费预报接口，无需 Key；失败、超时或日期超出预报范围时自动降级为季节规则
+    # 主源 Open-Meteo（免费无需 Key，覆盖未来 15 天）；主源失败时自动尝试备用源 wttr.in（覆盖今天起 3 天）
+    # 两个来源都不可用或日期超出预报范围时自动降级为季节规则，不编造天气数据
     enabled: ${APP_WEATHER_ENABLED:true}
     connect-timeout-ms: 1500
     read-timeout-ms: 2500
     forecast-days: 15
+    geocoding-url: ${APP_WEATHER_GEOCODING_URL:https://geocoding-api.open-meteo.com/v1/search}
+    forecast-url: ${APP_WEATHER_FORECAST_URL:https://api.open-meteo.com/v1/forecast}
+    backup-enabled: ${APP_WEATHER_BACKUP_ENABLED:true}
+    backup-url: ${APP_WEATHER_BACKUP_URL:https://wttr.in}
+    backup-connect-timeout-ms: 1500
+    backup-read-timeout-ms: 4000
+    backup-forecast-days: 3
 
 logging:
   level:
